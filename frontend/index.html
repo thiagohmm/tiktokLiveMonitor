@@ -1683,6 +1683,39 @@
             color: #ffd700;
             white-space: nowrap;
         }
+        .enquete-result-row.tied {
+            border-color: rgba(255, 215, 0, 0.22);
+            background: rgba(255, 215, 0, 0.03);
+        }
+        .enquete-result-row.tied .enquete-result-fill {
+            background: linear-gradient(90deg, rgba(255, 215, 0, 0.55), rgba(255, 159, 26, 0.3));
+        }
+        /* Banner do resultado final: aparece no topo das barras após encerrar. */
+        .enquete-final-banner {
+            padding: 10px 14px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(255, 215, 0, 0.16), rgba(255, 159, 26, 0.05));
+            border: 1px solid rgba(255, 215, 0, 0.55);
+            box-shadow: 0 0 18px rgba(255, 215, 0, 0.12);
+        }
+        .enquete-final-title {
+            font-size: 0.78em;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+        }
+        .enquete-final-question {
+            margin-top: 4px;
+            font-size: 0.95em;
+            color: var(--text);
+        }
+        .enquete-final-winner {
+            margin-top: 4px;
+            font-size: 1.15em;
+            font-weight: 800;
+            color: #ffd700;
+        }
         .goal-toast {
             position: fixed;
             top: 20px;

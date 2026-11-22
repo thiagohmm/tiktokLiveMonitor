@@ -81,7 +81,10 @@ o `enquete-vote` (um evento por usuário, já que o voto é travado).
 Seção **🗳️ Enquete** no painel principal (depois do Sorteio): pergunta opcional,
 chips das palavras-alvo (2 a 10), "Iniciar/Encerrar enquete", "Limpar",
 resultado em barras com voto/percentual, marcação da vencedora e lista
-expansível de quem votou.
+expansível de quem votou. Ao encerrar (com votos), um **banner de resultado
+final** fica no topo das barras — pergunta, vencedora ou empate, total de
+votos e hora do encerramento — e só a linha da vencedora fica destacada
+(opções empatadas ganham marcação sutil).
 
 ## Arquivos
 

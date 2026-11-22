@@ -5195,7 +5195,7 @@ const enqueteLiveLabel = document.getElementById('enqueteLiveLabel');
 const ENQUETE_MIN_WORDS = 2;
 const ENQUETE_MAX_WORDS = 10;
 
-let enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false };
+let enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0 };
 // Palavras em edição (antes de iniciar); espelham as opções quando ativas.
 let enqueteDraftWords = [];
 // Índices com a lista de votantes aberta.
@@ -5282,6 +5282,42 @@ function enqueteWinnerLabel() {
     return 'Vencedora';
 }
 
+// Banner do resultado final, exibido no topo das barras após encerrar a
+// enquete: pergunta (se houver), vencedora/empate, total de votos e hora.
+function buildEnqueteFinalBanner(total) {
+    const banner = document.createElement('div');
+    banner.className = 'enquete-final-banner';
+
+    const title = document.createElement('div');
+    title.className = 'enquete-final-title';
+    let titleText = `Resultado final · ${total} voto(s)`;
+    if (enqueteState.endedAt) {
+        const ended = new Date(enqueteState.endedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        titleText += ` · encerrada às ${ended}`;
+    }
+    title.textContent = titleText;
+    banner.appendChild(title);
+
+    if (enqueteState.question) {
+        const question = document.createElement('div');
+        question.className = 'enquete-final-question';
+        question.textContent = enqueteState.question;
+        banner.appendChild(question);
+    }
+
+    const verdict = document.createElement('div');
+    verdict.className = 'enquete-final-winner';
+    if (!enqueteState.winner) {
+        verdict.textContent = 'Enquete encerrada sem votos válidos.';
+    } else if (enqueteState.tied) {
+        verdict.textContent = `🤝 Empate — vence por ordem de cadastro: "${enqueteState.winner}"`;
+    } else {
+        verdict.textContent = `🏆 Vencedora: "${enqueteState.winner}"`;
+    }
+    banner.appendChild(verdict);
+    return banner;
+}
+
 function renderEnqueteResults() {
     if (!enqueteResults) return;
     enqueteResults.innerHTML = '';
@@ -5298,11 +5334,23 @@ function renderEnqueteResults() {
         return;
     }
 
+    // Resultado final (enquete encerrada com votos): banner destacado no topo.
+    const finalResult = !enqueteState.active && enqueteState.options.length > 0 && total > 0;
+    if (finalResult) {
+        enqueteResults.appendChild(buildEnqueteFinalBanner(total));
+    }
+
     const maxVotes = Math.max(...options.map(option => option.votes));
     for (const [index, option] of options.entries()) {
         const row = document.createElement('div');
         row.className = 'enquete-result-row';
-        const leading = option.votes > 0 && option.votes === maxVotes;
+        // Aberta: as à frente ficam destacadas; encerrada: só a vencedora, e
+        // as opções empatadas ganham marcação sutil.
+        let leading = option.votes > 0 && option.votes === maxVotes;
+        if (finalResult) {
+            leading = enqueteState.winner !== '' && option.word === enqueteState.winner;
+            if (!leading && option.votes === maxVotes) row.classList.add('tied');
+        }
         if (leading) row.classList.add('leading');
 
         const head = document.createElement('div');
@@ -5398,7 +5446,7 @@ async function loadEnquete() {
     try {
         const response = await fetch('/api/enquete' + enqueteQuery());
         if (response.status === 409) {
-            enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false };
+            enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0 };
             renderEnquete();
             showEnqueteStatus('Conecte-se a uma live para usar a enquete.');
             return;
@@ -5424,7 +5472,9 @@ function applyEnqueteStateView(payload) {
         options: payload.options || [],
         total: payload.total || 0,
         winner: payload.winner || '',
-        tied: Boolean(payload.tied)
+        tied: Boolean(payload.tied),
+        startedAt: Number(payload.startedAt) || 0,
+        endedAt: Number(payload.endedAt) || 0
     };
     if (!enqueteState.active && !enqueteDraftWords.length) {
         enqueteDraftWords = enqueteState.options.map(option => option.word);
@@ -5579,7 +5629,9 @@ function handleEnqueteStateEvent(data) {
         options: data.options || [],
         total: data.total || 0,
         winner: data.winner || '',
-        tied: Boolean(data.tied)
+        tied: Boolean(data.tied),
+        startedAt: Number(data.startedAt) || 0,
+        endedAt: Number(data.endedAt) || 0
     };
     if (enqueteState.options.length) {
         enqueteDraftWords = enqueteState.options.map(option => option.word);
@@ -5613,6 +5665,8 @@ function handleEnqueteResultEvent(data) {
     enqueteState.winner = data.winner || '';
     enqueteState.tied = Boolean(data.tied);
     if (Array.isArray(data.options)) enqueteState.options = data.options;
+    enqueteState.startedAt = Number(data.startedAt) || enqueteState.startedAt;
+    enqueteState.endedAt = Number(data.endedAt) || enqueteState.endedAt;
     renderEnquete();
     if (enqueteState.winner) {
         showEnqueteStatus(`Enquete encerrada. Vencedora: "${enqueteState.winner}".`);
