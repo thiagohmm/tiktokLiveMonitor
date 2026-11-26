@@ -1741,6 +1741,108 @@ if (downloadPdfBtn) {
     downloadPdfBtn.addEventListener('click', () => generateLivePdf());
 }
 
+// --- Sorteio de pergunta de seguidor (botão debaixo do gráfico) ---
+const questionDrawBtn = document.getElementById('questionDrawBtn');
+const questionModalBackdrop = document.getElementById('questionModalBackdrop');
+const questionModalBody = document.getElementById('questionModalBody');
+const questionModalCloseBtn = document.getElementById('questionModalCloseBtn');
+const questionModalCloseBottomBtn = document.getElementById('questionModalCloseBottomBtn');
+const questionDrawAgainBtn = document.getElementById('questionDrawAgainBtn');
+
+let questionDrawBusy = false;
+
+function questionDrawQuery() {
+    return sorteioLivePin ? '?live=' + encodeURIComponent(sorteioLivePin) : '';
+}
+
+function openQuestionModal() {
+    if (!questionModalBackdrop) return;
+    questionModalBackdrop.classList.add('is-open');
+    questionModalBackdrop.setAttribute('aria-hidden', 'false');
+}
+
+function closeQuestionModal() {
+    if (!questionModalBackdrop) return;
+    questionModalBackdrop.classList.remove('is-open');
+    questionModalBackdrop.setAttribute('aria-hidden', 'true');
+}
+
+function renderQuestionModal(question, errorMessage) {
+    if (!questionModalBody) return;
+    questionModalBody.replaceChildren();
+    if (!question) {
+        const empty = document.createElement('p');
+        empty.className = 'question-modal-error';
+        empty.textContent = errorMessage || 'Sem perguntas de seguidor disponíveis no momento. Aguarde a live gerar novas perguntas e tente de novo.';
+        questionModalBody.appendChild(empty);
+        return;
+    }
+    const nickname = document.createElement('div');
+    nickname.className = 'question-modal-nickname';
+    nickname.textContent = question.nickname || question.uniqueId || 'Seguidor';
+    const text = document.createElement('div');
+    text.className = 'question-modal-text';
+    text.textContent = question.question;
+    const meta = document.createElement('div');
+    meta.className = 'question-modal-meta';
+    const remaining = Number(question.total) || 0;
+    meta.textContent = remaining > 0
+        ? `${remaining} pergunta(s) de seguidor restante(s) nesta sessão`
+        : 'Última pergunta de seguidor nesta sessão';
+    questionModalBody.appendChild(nickname);
+    questionModalBody.appendChild(text);
+    questionModalBody.appendChild(meta);
+}
+
+async function drawQuestion() {
+    if (questionDrawBusy) return;
+    questionDrawBusy = true;
+    if (questionDrawBtn) questionDrawBtn.disabled = true;
+    if (questionDrawAgainBtn) questionDrawAgainBtn.disabled = true;
+    try {
+        const response = await fetch('/api/questions/random' + questionDrawQuery());
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok) {
+            renderQuestionModal(payload);
+        } else {
+            renderQuestionModal(null, payload.error);
+        }
+    } catch (error) {
+        console.error('[Frontend] Falha ao sortear pergunta:', error);
+        renderQuestionModal(null, 'Falha ao sortear pergunta. Verifique a conexão e tente de novo.');
+    } finally {
+        questionDrawBusy = false;
+        if (questionDrawBtn) questionDrawBtn.disabled = false;
+        if (questionDrawAgainBtn) questionDrawAgainBtn.disabled = false;
+        openQuestionModal();
+    }
+}
+
+if (questionDrawBtn) {
+    questionDrawBtn.addEventListener('click', drawQuestion);
+}
+if (questionDrawAgainBtn) {
+    questionDrawAgainBtn.addEventListener('click', drawQuestion);
+}
+if (questionModalCloseBtn) {
+    questionModalCloseBtn.addEventListener('click', closeQuestionModal);
+}
+if (questionModalCloseBottomBtn) {
+    questionModalCloseBottomBtn.addEventListener('click', closeQuestionModal);
+}
+if (questionModalBackdrop) {
+    questionModalBackdrop.addEventListener('click', event => {
+        if (event.target === questionModalBackdrop) {
+            closeQuestionModal();
+        }
+    });
+}
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && questionModalBackdrop && questionModalBackdrop.classList.contains('is-open')) {
+        closeQuestionModal();
+    }
+});
+
 historyModalCloseBtn.addEventListener('click', closeHistoryModal);
 historyModalBackdrop.addEventListener('click', event => {
     if (event.target === historyModalBackdrop) {

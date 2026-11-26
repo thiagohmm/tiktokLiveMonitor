@@ -381,6 +381,59 @@
             width: 100% !important;
             height: 180px !important;
         }
+        .question-draw-section {
+            margin-bottom: 26px;
+            padding: 16px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+        }
+        .question-draw-section .section-title {
+            margin-bottom: 10px;
+        }
+        .question-draw-note {
+            margin: 0;
+            color: var(--text-muted);
+            font-size: 0.9em;
+        }
+        .question-modal-body {
+            text-align: center;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        .question-modal-nickname {
+            color: var(--cyan);
+            font-size: 0.95em;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+        .question-modal-text {
+            font-size: 1.35em;
+            line-height: 1.4;
+            font-weight: 600;
+            word-break: break-word;
+        }
+        .question-modal-meta {
+            color: var(--text-muted);
+            font-size: 0.85em;
+        }
+        .question-modal-error {
+            color: var(--text-muted);
+            font-size: 1.05em;
+            line-height: 1.5;
+        }
+        .question-modal-actions {
+            display: flex;
+            gap: 10px;
+            padding: 0 18px 18px;
+        }
+        .question-modal-actions .small-btn {
+            flex: 1;
+        }
         .forecast-note {
             margin: 0 0 12px;
             color: var(--text-muted);
@@ -2217,6 +2270,14 @@
             <canvas id="messageChart"></canvas>
         </div>
 
+        <div class="question-draw-section">
+            <div class="section-title">
+                <h3>Pergunta de seguidor</h3>
+                <button id="questionDrawBtn" class="small-btn" type="button">Sortear pergunta</button>
+            </div>
+            <p class="question-draw-note">Sorteia uma pergunta de quem segue a live — só seguidores confirmados, sem repetir as sorteadas nesta sessão.</p>
+        </div>
+
         <div id="forecastSection" class="chart-section forecast-section" hidden>
             <div class="section-title">
                 <h3>Previsão de engajamento</h3>
@@ -2548,6 +2609,21 @@
                     <button id="historyModalCloseBtn" class="modal-close" type="button" aria-label="Fechar">×</button>
                 </div>
                 <div id="historyModalBody" class="modal-body"></div>
+            </div>
+        </div>
+
+        <!-- Sorteio de pergunta de seguidor -->
+        <div id="questionModalBackdrop" class="modal-backdrop" aria-hidden="true">
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="questionModalTitle">
+                <div class="modal-header">
+                    <h2 id="questionModalTitle">Pergunta de seguidor</h2>
+                    <button id="questionModalCloseBtn" class="modal-close" type="button" aria-label="Fechar">×</button>
+                </div>
+                <div id="questionModalBody" class="modal-body question-modal-body"></div>
+                <div class="question-modal-actions">
+                    <button id="questionDrawAgainBtn" class="small-btn" type="button">Novo sorteio</button>
+                    <button id="questionModalCloseBottomBtn" class="small-btn secondary-btn" type="button">Fechar</button>
+                </div>
             </div>
         </div>
 

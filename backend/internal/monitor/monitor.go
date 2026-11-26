@@ -417,6 +417,14 @@ func (m *Monitor) GetChatBuffer() []ChatMessage {
 	return out
 }
 
+// AddQuestionForTest injects a question into the buffer. Tests only: the
+// production buffer is filled by handleChatMessage.
+func (m *Monitor) AddQuestionForTest(q QuestionEntry) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.questionBuffer = append(m.questionBuffer, q)
+}
+
 func (m *Monitor) GetQuestionBuffer() []QuestionEntry {
 	m.mu.Lock()
 	defer m.mu.Unlock()

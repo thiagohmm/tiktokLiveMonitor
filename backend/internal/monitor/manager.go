@@ -2,8 +2,11 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,17 +25,22 @@ var ErrOrgLiveLimit = fmt.Errorf("limite de lives simultâneas da organização 
 // ErrLiveNotMonitored is returned when no Monitor exists for a (org, live).
 var ErrLiveNotMonitored = fmt.Errorf("live não monitorada")
 
+// ErrNoFollowerQuestions is returned when no follower question is available
+// to draw (pool empty, all drawn already, or all filtered out).
+var ErrNoFollowerQuestions = errors.New("sem perguntas de seguidor disponíveis")
+
 // Manager owns independent Monitor instances, one per (organization, live).
 // Each gets its own bridge, buffers, reconnect supervisor, session and the
 // settings of its organization: two organizations watching the same streamer
 // never share rows, settings or events.
 type Manager struct {
-	mu           sync.RWMutex
-	operationMu  sync.Mutex
-	monitors     map[liveKey]*Monitor
-	repo         model.Repository
-	max          int
-	eventHandler EventHandler
+	mu              sync.RWMutex
+	operationMu     sync.Mutex
+	monitors        map[liveKey]*Monitor
+	questionHistory map[liveKey]*questionHistory
+	repo            model.Repository
+	max             int
+	eventHandler    EventHandler
 }
 
 type liveKey struct {
@@ -48,7 +56,7 @@ func NewManager(repo model.Repository, maxMonitors int) *Manager {
 	if maxMonitors < 1 {
 		maxMonitors = defaultMaxMonitors
 	}
-	return &Manager{monitors: make(map[liveKey]*Monitor), repo: repo, max: maxMonitors}
+	return &Manager{monitors: make(map[liveKey]*Monitor), questionHistory: make(map[liveKey]*questionHistory), repo: repo, max: maxMonitors}
 }
 
 // StartMonitoring creates or reconnects the monitor of orgID for username.
@@ -85,6 +93,9 @@ func (m *Manager) StartMonitoring(ctx context.Context, orgID, username string, s
 		m.mu.Unlock()
 		return fmt.Errorf("create monitor for %s: %w", username, err)
 	}
+	// A fresh monitor starts a fresh draw history: questions drawn under the
+	// previous session must not be remembered.
+	delete(m.questionHistory, key)
 	monitor.SetRepo(m.repo)
 	monitor.SetOrgID(orgID)
 	monitor.SetSettings(settings)
@@ -139,6 +150,7 @@ func (m *Manager) StopMonitoring(orgID, username string) {
 			continue
 		}
 		delete(m.monitors, key)
+		delete(m.questionHistory, key)
 		stopped = append(stopped, monitor)
 	}
 	m.mu.Unlock()
@@ -157,6 +169,7 @@ func (m *Manager) StopAll() {
 		delete(m.monitors, key)
 		monitors = append(monitors, monitor)
 	}
+	m.questionHistory = make(map[liveKey]*questionHistory)
 	m.mu.Unlock()
 	for _, monitor := range monitors {
 		monitor.Close()
@@ -401,6 +414,7 @@ func (m *Manager) AttachMonitorForTest(orgID, live string) (*Monitor, error) {
 	})
 	m.mu.Lock()
 	m.monitors[liveKey{org: orgID, live: live}] = mon
+	delete(m.questionHistory, liveKey{org: orgID, live: live})
 	m.mu.Unlock()
 	return mon, nil
 }
@@ -412,6 +426,84 @@ func (m *Manager) emit(eventType string, data EventData) {
 	if handler != nil {
 		handler(eventType, data)
 	}
+}
+
+// --- Sorteio de pergunta aleatória de seguidor ---
+
+// questionDrawHistoryMax bounds the per-(org, live) drawn-question history
+// kept in memory, so the pool stays correct without unbounded growth.
+const questionDrawHistoryMax = 1000
+
+// questionHistory is an insertion-ordered set of already-drawn question keys.
+type questionHistory struct {
+	keys  map[string]bool
+	order []string
+}
+
+func (h *questionHistory) contains(key string) bool {
+	return h != nil && h.keys[key]
+}
+
+func (h *questionHistory) add(key string) {
+	if h == nil {
+		return
+	}
+	if h.keys[key] {
+		return
+	}
+	h.keys[key] = true
+	h.order = append(h.order, key)
+	for len(h.order) > questionDrawHistoryMax {
+		delete(h.keys, h.order[0])
+		h.order = h.order[1:]
+	}
+}
+
+// questionDrawKey builds the identity of a drawn question: the same sender
+// asking the same comment at the same time is the same question.
+func questionDrawKey(q QuestionEntry) string {
+	return normalizeID(q.UniqueID) + "|" + foldText(q.Comment) + "|" + strconv.FormatInt(q.Timestamp, 10)
+}
+
+// RandomFollowerQuestion returns one random follower question from the live's
+// question buffer that was not drawn yet this session, recording it in the
+// drawn history. It also returns the number of eligible questions remaining
+// after this draw. ErrLiveNotMonitored when the live is not monitored, and
+// ErrNoFollowerQuestions when no eligible question remains.
+func (m *Manager) RandomFollowerQuestion(orgID, live string) (QuestionEntry, int, error) {
+	monitor, err := m.monitorFor(orgID, live)
+	if err != nil {
+		return QuestionEntry{}, 0, err
+	}
+	key := liveKey{org: strings.TrimSpace(orgID), live: normalizeLiveName(live)}
+	questions := monitor.GetQuestionBuffer()
+
+	m.mu.Lock()
+	history := m.questionHistory[key]
+	if history == nil {
+		history = &questionHistory{keys: make(map[string]bool)}
+		m.questionHistory[key] = history
+	}
+	pool := make([]QuestionEntry, 0, len(questions))
+	for _, q := range questions {
+		// Filtro estrito: só seguidores confirmados pelo TikTok.
+		if q.IsFollower == nil || !*q.IsFollower {
+			continue
+		}
+		if history.contains(questionDrawKey(q)) {
+			continue
+		}
+		pool = append(pool, q)
+	}
+	if len(pool) == 0 {
+		m.mu.Unlock()
+		return QuestionEntry{}, 0, ErrNoFollowerQuestions
+	}
+	pick := pool[rand.Intn(len(pool))]
+	history.add(questionDrawKey(pick))
+	remaining := len(pool) - 1
+	m.mu.Unlock()
+	return pick, remaining, nil
 }
 
 func normalizeLiveName(username string) string {

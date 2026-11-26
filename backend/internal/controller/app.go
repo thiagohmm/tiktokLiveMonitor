@@ -313,6 +313,38 @@ func (c *AppController) AddSorteioManualParticipant(orgID, live, name string) (m
 	return p, resolved, added, err
 }
 
+// ErrQuestionNoLive is returned when the organization monitors no live yet,
+// so there is no question buffer to draw from.
+var ErrQuestionNoLive = errors.New("conecte-se a uma live para usar o sorteio de perguntas")
+
+// questionResolved validates the org and resolves the live used for drawing.
+func (c *AppController) questionResolved(orgID, live string) (string, error) {
+	orgID = strings.TrimSpace(orgID)
+	if orgID == "" {
+		return "", model.ErrOrgRequired
+	}
+	live = c.ResolveLive(orgID, live)
+	if live == "" {
+		return "", ErrQuestionNoLive
+	}
+	return live, nil
+}
+
+// GetRandomFollowerQuestion draws one random follower question of the resolved
+// live. Returns the question, the number of eligible questions remaining after
+// this draw, and the resolved live.
+func (c *AppController) GetRandomFollowerQuestion(orgID, live string) (monitor.QuestionEntry, int, string, error) {
+	resolved, err := c.questionResolved(orgID, live)
+	if err != nil {
+		return monitor.QuestionEntry{}, 0, "", err
+	}
+	question, remaining, err := c.monitorManager.RandomFollowerQuestion(orgID, resolved)
+	if err != nil {
+		return monitor.QuestionEntry{}, 0, resolved, err
+	}
+	return question, remaining, resolved, nil
+}
+
 // RemoveSorteioParticipant removes one participant of the resolved live.
 func (c *AppController) RemoveSorteioParticipant(orgID, live, id string) (bool, string, error) {
 	resolved, err := c.sorteioResolved(orgID, live)

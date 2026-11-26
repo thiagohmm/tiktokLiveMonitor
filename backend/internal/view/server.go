@@ -131,6 +131,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/api/target-gift-history/priority", s.handleTargetGiftHistoryPriority)
 	mux.HandleFunc("/api/pinned-comments", s.handlePinnedComments)
 	mux.HandleFunc("/api/ranking", s.handleRanking)
+	mux.HandleFunc("/api/questions/random", s.handleQuestionRandom)
 	mux.HandleFunc("/api/sorteio", s.handleSorteioState)
 	mux.HandleFunc("/api/sorteio/start", s.handleSorteioStart)
 	mux.HandleFunc("/api/sorteio/stop", s.handleSorteioStop)
