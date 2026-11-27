@@ -80,7 +80,6 @@ type UserMessageRepository interface {
 	// GetUserMessagesRecent returns the last `limit` messages of a user
 	// (newest first).
 	GetUserMessagesRecent(orgID, uniqueID string, limit int) ([]UserMessage, error)
-	GetAllUserMessages(orgID string) (map[string][]UserMessage, error)
 	GetSessionUserMessages(liveID string) ([]UserMessage, error)
 }
 
@@ -90,9 +89,6 @@ type GiftRepository interface {
 	GetRecentGifts(orgID, liveName string, limit int) ([]Gift, error)
 	GetGiftsByUser(orgID, uniqueID string) ([]Gift, error)
 	GetGiftSummary(orgID string) (map[string]map[string]int, error)
-	// GetGiftUnits returns total gift units (SUM repeat_count) and event count
-	// for a session. When no gift names are given, all gifts count.
-	GetGiftUnits(ref LiveRef, giftNames ...string) (units, count int, err error)
 	ClearGifts(orgID string) (int64, error)
 }
 
@@ -108,15 +104,6 @@ type TargetGiftHistoryRepository interface {
 	SetTargetGiftPriority(orgID string, id int64, priority bool, at time.Time) error
 	GetRecentTargetGiftHistory(orgID, liveName string, limit int) ([]TargetGiftHistory, error)
 	GetPendingTargetGiftHistory(orgID, liveName string, limit int) ([]TargetGiftHistory, error)
-}
-
-// GoalRepository handles persistence of live gift goals. Goals belong to a
-// session: a goal created during a live is deleted with that live.
-type GoalRepository interface {
-	AddGiftGoal(g GiftGoal) (int64, error)
-	GetGiftGoals(ref LiveRef) ([]GiftGoal, error)
-	// SaveGiftGoal only updates the goal when it still belongs to g.LiveID.
-	SaveGiftGoal(g GiftGoal) error
 }
 
 // PinnedCommentRepository tracks comments pinned during a live.
@@ -169,8 +156,6 @@ type LikeRepository interface {
 
 // RankingRepository handles engagement ranking and live analytics.
 type RankingRepository interface {
-	// LiveFirstSeen returns the first recorded timestamp for a live (RFC3339).
-	LiveFirstSeen(orgID, liveName string) (string, error)
 	// LiveStatsByUser returns per-user aggregated stats for a live.
 	LiveStatsByUser(orgID, liveName string) ([]LiveStat, error)
 	// RecentLivesForUser returns the last N lives a participant appeared in.
@@ -285,7 +270,6 @@ type Repository interface {
 	ShareRepository
 	LikeRepository
 	TargetGiftHistoryRepository
-	GoalRepository
 	PinnedCommentRepository
 	SessionRepository
 	RankingRepository

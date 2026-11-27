@@ -3,7 +3,6 @@ package controller
 import (
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/database"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
@@ -169,56 +168,6 @@ func TestEventsOfAnotherOrgDoNotReachSession(t *testing.T) {
 	}
 	if prof, _ := c.GetUserProfile(otherOrgID, "u1"); prof.TotalGifts != 0 {
 		t.Fatalf("org-other profile leaked org-test gifts: %+v", prof)
-	}
-}
-
-func TestGoalsAreIsolatedPerOrg(t *testing.T) {
-	c := newTestController(t, testLive)
-	db := testDB(t, c)
-	if _, err := db.BeginLiveSession(otherOrgID, testLive, time.Now()); err != nil {
-		t.Fatalf("begin org-other session: %v", err)
-	}
-
-	var updates []GoalUpdate
-	c.SetGoalCallback(func(u GoalUpdate) { updates = append(updates, u) })
-
-	goal, err := c.CreateGoal(testOrgID, testLive, "meta", "", 10, nil)
-	if err != nil {
-		t.Fatalf("create goal: %v", err)
-	}
-
-	other, err := c.GetGoalsState(otherOrgID, testLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(other.Actives) != 0 || len(other.History) != 0 {
-		t.Fatalf("org-other must not see org-test goals: %+v", other)
-	}
-	if err := c.CancelGoal(otherOrgID, testLive, goal.ID); err == nil {
-		t.Fatal("org-other must not cancel org-test's goal")
-	}
-	if err := c.CompleteGoal(otherOrgID, testLive, goal.ID); err == nil {
-		t.Fatal("org-other must not complete org-test's goal")
-	}
-
-	// Gifts of org-other's session of the same streamer do not count.
-	c.HandleGiftEvent(monitor.EventData{
-		"orgId": otherOrgID, "liveName": testLive, "uniqueId": "u1", "giftName": "Rose", "repeatCount": 50, "repeatEnd": true,
-	})
-	if len(updates) != 0 {
-		t.Fatalf("org-other gifts must not move org-test goals: %+v", updates)
-	}
-	st, err := c.GetGoalsState(testOrgID, testLive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(st.Actives) != 1 || st.Actives[0].Units != 0 {
-		t.Fatalf("org-test goal must be untouched: %+v", st)
-	}
-
-	c.HandleGiftEvent(giftData("u1", 4))
-	if len(updates) != 1 || updates[0].OrgID != testOrgID {
-		t.Fatalf("goal update must carry org-test, got %+v", updates)
 	}
 }
 

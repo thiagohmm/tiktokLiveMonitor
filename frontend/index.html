@@ -377,10 +377,6 @@
             border: 1px solid var(--border);
             border-radius: var(--radius);
         }
-        .chart-section canvas {
-            width: 100% !important;
-            height: 180px !important;
-        }
         .question-draw-section {
             margin-bottom: 26px;
             padding: 16px;
@@ -532,34 +528,6 @@
             font-size: 0.95em;
             padding: 2px 6px;
         }
-        .report-box {
-            background: rgba(37, 244, 238, 0.04);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 16px 18px;
-        }
-        .report-toolbar {
-            display: flex;
-            justify-content: flex-end;
-            margin-bottom: 14px;
-        }
-        .participants-section {
-            margin-top: 18px;
-        }
-        .report-participants-table {
-            min-width: 640px;
-            font-size: 0.85em;
-        }
-        .report-participants-table th,
-        .report-participants-table td {
-            padding: 10px 12px;
-        }
-        .report-participants-table .col-rank { width: 42px; }
-        .report-participants-table .col-name { width: 34%; }
-        .report-participants-table .col-msg,
-        .report-participants-table .col-gift,
-        .report-participants-table .col-like { width: 82px; }
-        .report-participants-table .col-time { width: 130px; }
         .report-summary {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -585,18 +553,6 @@
             overflow-wrap: break-word;
             word-break: break-word;
             hyphens: auto;
-        }
-        .report-text {
-            white-space: pre-wrap;
-            word-break: break-word;
-            font-size: 0.9em;
-            line-height: 1.55;
-            color: var(--text);
-        }
-        .report-error {
-            margin-top: 10px;
-            color: var(--pink);
-            font-size: 0.85em;
         }
         .suggestion-card {
             background: rgba(255, 255, 255, 0.04);
@@ -1121,16 +1077,6 @@
             font-size: 0.85em;
             color: var(--text-muted);
         }
-        /* min-widths iguais ou maiores que o min-width do .ss-input
-           (200px normal / 150px small) para o input nunca estourar o wrap. */
-        .goal-form-row .ss-wrap {
-            flex: 1;
-            min-width: 200px;
-        }
-        .goal-milestone-row .ss-wrap {
-            flex: 1;
-            min-width: 150px;
-        }
         select option {
             background: var(--card-solid);
             color: var(--text);
@@ -1170,7 +1116,6 @@
             .container { max-width: none; padding: 22px; }
             .page-head { flex-direction: column; align-items: stretch; gap: 12px; }
             .controls { width: 100%; }
-            .chart-section canvas { height: 160px !important; }
         }
         @media (max-width: 900px) {
             th { padding: 12px 12px; }
@@ -1207,9 +1152,8 @@
             #status { margin-bottom: 14px; }
             .status-bar { margin-bottom: 14px; padding: 9px 12px; }
 
-            /* Gráfico e títulos de seção */
+            /* Títulos de seção */
             .chart-section { margin-bottom: 18px; padding: 12px; }
-            .chart-section canvas { height: 150px !important; }
             .section-title { flex-direction: column; align-items: flex-start; gap: 8px; }
             .section-title-actions { width: 100%; justify-content: flex-start; }
             .target-gifts-actions {
@@ -1338,14 +1282,13 @@
             .modal-body { padding: 14px 16px 20px; }
 
             /* Diversos */
-            .report-box { padding: 12px; }
             .report-stat .stat-value { font-size: 1.2em; }
             .suggestion-card { padding: 10px 12px; }
             .chips-row { gap: 5px; }
             .target-gift-chip { padding: 4px 10px; }
         }
 
-        /* Metas da Live */
+        /* Cards de seções (Sorteio e Enquete) */
         .goal-card {
             padding: 16px;
             background: rgba(255, 255, 255, 0.03);
@@ -1353,117 +1296,6 @@
             border-top: none;
             border-radius: 12px;
             margin-bottom: 20px;
-        }
-        .goal-form-row {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-            margin-bottom: 10px;
-        }
-        .goal-form-row input[type="text"] {
-            flex: 1;
-            min-width: 180px;
-        }
-        .goal-form-row select.setup-select {
-            flex: 1;
-            min-width: 180px;
-        }
-        .goal-milestone-row {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 8px;
-        }
-        .goal-milestone-row input[type="number"] {
-            flex-shrink: 0;
-        }
-        .goal-milestone-row select.setup-select,
-        .goal-milestone-row .ss-wrap .ss-input {
-            flex: 1;
-            min-width: 140px;
-        }
-        .goal-progress {
-            margin-top: 4px;
-        }
-        .goal-progress-info {
-            display: flex;
-            justify-content: space-between;
-            font-size: 0.85em;
-            color: var(--text-muted);
-            margin-bottom: 6px;
-        }
-        .goal-progress-percent {
-            color: var(--cyan);
-            font-weight: 700;
-        }
-        .goal-progress-track {
-            height: 10px;
-            background: rgba(255, 255, 255, 0.06);
-            border-radius: 999px;
-            overflow: hidden;
-        }
-        .goal-progress-bar {
-            height: 100%;
-            width: 0%;
-            border-radius: 999px;
-            background: linear-gradient(90deg, var(--cyan), var(--pink));
-            transition: width 0.4s ease;
-        }
-        .goal-milestone {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 12px;
-            margin-top: 8px;
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.02);
-            font-size: 0.85em;
-        }
-        .goal-milestone.unlocked {
-            border-color: rgba(34, 197, 94, 0.45);
-            background: rgba(34, 197, 94, 0.08);
-        }
-        .goal-ms-units-label {
-            color: var(--cyan);
-            font-weight: 700;
-            white-space: nowrap;
-        }
-        .goal-ms-reward-label {
-            flex: 1;
-        }
-        .goal-ms-badge {
-            white-space: nowrap;
-            color: var(--text-muted);
-        }
-        .goal-ms-badge.on {
-            color: var(--green);
-            font-weight: 700;
-        }
-        .goal-active-card {
-            padding: 12px 14px;
-            margin-top: 10px;
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            background: rgba(255, 255, 255, 0.02);
-        }
-        .goal-active-head {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 4px;
-        }
-        .goal-active-title {
-            flex: 1;
-            font-weight: 700;
-            cursor: pointer;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        .goal-active-actions {
-            display: flex;
-            gap: 6px;
-            flex-shrink: 0;
         }
         .goal-section-label {
             margin-top: 12px;
@@ -1473,29 +1305,6 @@
             letter-spacing: 0.06em;
             color: var(--text-muted);
         }
-        .goal-history-item {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 10px;
-            margin-top: 6px;
-            border-radius: 8px;
-            background: rgba(255, 255, 255, 0.02);
-            font-size: 0.8em;
-            color: var(--text-muted);
-        }
-        .goal-history-title {
-            flex: 1;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        .goal-status-tag {
-            white-space: nowrap;
-            font-weight: 700;
-        }
-        .goal-status-tag.completed { color: var(--green); }
-        .goal-status-tag.cancelled { color: var(--red); }
         .sorteio-actions .expiration-control input {
             width: 150px;
         }
@@ -1768,25 +1577,6 @@
             font-size: 1.15em;
             font-weight: 800;
             color: #ffd700;
-        }
-        .goal-toast {
-            position: fixed;
-            top: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 1000;
-            padding: 12px 22px;
-            background: var(--card-solid);
-            border: 1px solid var(--cyan);
-            border-radius: 12px;
-            box-shadow: var(--shadow);
-            font-size: 0.95em;
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.3s ease;
-        }
-        .goal-toast.show {
-            opacity: 1;
         }
 
         /* ── Fila PIX ─────────────────────────────────────────────── */
@@ -2173,8 +1963,8 @@
         }
     </style>
 <style>
-.read-only #pixComposer,.read-only #pixValueRows button,.read-only .chip-tag-btn,.read-only .owner-control,.read-only #connectBtn,.read-only #disconnectBtn,.read-only #addTargetGiftBtn,.read-only #goalSaveBtn,.read-only #goalResetBtn,.read-only #clearHistoryBtn,.read-only .action-btn,.read-only .priority-toggle,.read-only .target-gift-tag-btn,.read-only .target-gift-remove-btn,.read-only #pixClaimBtn,.read-only #pixAnswerBtn,.read-only #pixSaveValuesBtn,.read-only #pixAddValueBtn,.read-only #pixConnectBtn,.read-only #pixDisconnectBtn {display:none!important}
-.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #goalTitleInput,.read-only #goalTargetInput,.read-only #goalGiftSelect,.read-only #username,.read-only #targetGiftSelect,.read-only #goalForm input,.read-only #pixValuesForm input {pointer-events:none;opacity:.6}
+.read-only #pixComposer,.read-only #pixValueRows button,.read-only .chip-tag-btn,.read-only .owner-control,.read-only #connectBtn,.read-only #disconnectBtn,.read-only #addTargetGiftBtn,.read-only #clearHistoryBtn,.read-only .action-btn,.read-only .priority-toggle,.read-only .target-gift-tag-btn,.read-only .target-gift-remove-btn,.read-only #pixClaimBtn,.read-only #pixAnswerBtn,.read-only #pixSaveValuesBtn,.read-only #pixAddValueBtn,.read-only #pixConnectBtn,.read-only #pixDisconnectBtn {display:none!important}
+.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #username,.read-only #targetGiftSelect,.read-only #pixValuesForm input {pointer-events:none;opacity:.6}
 </style>
 </head>
 <body>
@@ -2262,13 +2052,6 @@
         </div>
 
         <div id="pixToast" class="pix-toast" role="status" aria-live="polite"></div>
-
-        <div class="chart-section">
-            <div class="section-title">
-                <h3>Chat em Tempo Real</h3>
-            </div>
-            <canvas id="messageChart"></canvas>
-        </div>
 
         <div class="question-draw-section">
             <div class="section-title">
@@ -2420,50 +2203,6 @@
             </table>
         </div>
 
-        <div class="section-title">
-            <div class="section-title-label">
-                <h3>Metas da Live</h3>
-            </div>
-            <div class="section-title-actions">
-                <button id="goalSaveBtn" class="small-btn" type="button">Salvar</button>
-                <button id="goalResetBtn" class="small-btn" type="button">Limpar</button>
-            </div>
-        </div>
-        <div class="goal-card">
-            <div class="goal-form-row">
-                <input type="text" id="goalTitleInput" placeholder="Título da meta">
-                <select id="goalGiftSelect" class="setup-select">
-                    <option value="">Todos os presentes</option>
-                </select>
-                <input type="number" id="goalTargetInput" min="1" placeholder="Meta em unidades">
-            </div>
-            <div id="goalMilestonesForm">
-                <div class="goal-milestone-row">
-                    <input type="number" class="goal-ms-units" min="1" placeholder="Unidades">
-                    <select class="goal-ms-reward setup-select small">
-                        <option value="">Recompensa</option>
-                    </select>
-                </div>
-                <div class="goal-milestone-row">
-                    <input type="number" class="goal-ms-units" min="1" placeholder="Unidades">
-                    <select class="goal-ms-reward setup-select small">
-                        <option value="">Recompensa</option>
-                    </select>
-                </div>
-                <div class="goal-milestone-row">
-                    <input type="number" class="goal-ms-units" min="1" placeholder="Unidades">
-                    <select class="goal-ms-reward setup-select small">
-                        <option value="">Recompensa</option>
-                    </select>
-                </div>
-            </div>
-            <div id="goalActivesList"></div>
-            <div id="goalHistoryWrap" hidden>
-                <div class="goal-section-label">Histórico</div>
-                <div id="goalHistoryList"></div>
-            </div>
-        </div>
-
         <!-- Sorteio ao Vivo (coleta por palavra-chave + entradas manuais) -->
         <div class="section-title">
             <div class="section-title-label">
@@ -2574,32 +2313,6 @@
             </table>
         </div>
 
-        <!-- Relatório Pós-Live (determinístico) -->
-        <div class="section-title">
-            <div class="section-title-label">
-                <h3>📊 Relatório Pós-Live</h3>
-            </div>
-            <div class="section-title-actions">
-                <button id="generateReportBtn" class="small-btn" type="button">Gerar Relatório</button>
-            </div>
-        </div>
-        <div id="reportWrap" class="report-box" style="display: none;">
-            <div class="report-toolbar">
-                <button id="downloadPdfBtn" class="small-btn" type="button" disabled>📄 Baixar PDF</button>
-            </div>
-            <div id="reportSummary" class="report-summary"></div>
-            <div id="reportText" class="report-text"></div>
-            <div id="participantsSection" class="participants-section" style="display: none;">
-                <div class="section-title">
-                    <div class="section-title-label">
-                        <h3>👥 Lista de Presentes (<span id="participantsCount">0</span>)</h3>
-                    </div>
-                </div>
-                <div id="participantsTableWrap" class="table-wrap" style="max-height:420px;overflow:auto;"></div>
-            </div>
-            <div id="reportError" class="report-error" style="display: none;"></div>
-        </div>
-
     </div>
 
     <div id="historyModalBackdrop" class="modal-backdrop" aria-hidden="true">
@@ -2640,8 +2353,7 @@
 
     <script src="/config.js?v=20260927-1"></script>
     <script src="/auth.js?v=20260927-1"></script>
-    <script src="/vendor/jspdf.umd.min.js"></script>
-    <script src="/renderer.js?v=20261102-1"></script>
+    <script src="/renderer.js?v=20261126-1"></script>
     <script src="/pix.js?v=20260927-2"></script>
 </body>
 </html>

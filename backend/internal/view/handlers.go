@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/thiagohmm/tiktok-live-monitor/internal/controller"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
 	"log"
@@ -521,25 +520,6 @@ func (s *HTTPServer) handleAdminLivesDelete(w http.ResponseWriter, r *http.Reque
 	writeError(w, http.StatusGone, "endpoint removido: use POST /api/admin/lives/session/delete?id=&live=&day=")
 }
 
-// handleReport generates a deterministic post-live report.
-func (s *HTTPServer) handleReport(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	t, ok := requestTenant(w, r)
-	if !ok {
-		return
-	}
-	liveName := s.controller.ResolveLive(t.OrgID, r.URL.Query().Get("live"))
-	report, err := s.controller.GenerateReport(r.Context(), t.OrgID, liveName)
-	if err != nil {
-		writeInternalError(w, r, err)
-		return
-	}
-	writeJSON(w, report)
-}
-
 // handleProfile returns the historical profile of a participant within the
 // organization's lives.
 func (s *HTTPServer) handleProfile(w http.ResponseWriter, r *http.Request) {
@@ -562,149 +542,6 @@ func (s *HTTPServer) handleProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, profile)
-}
-
-// handleGoals returns the goals of one of the organization's lives (GET) or
-// creates/updates a goal (POST).
-func (s *HTTPServer) handleGoals(w http.ResponseWriter, r *http.Request) {
-	t, ok := requestTenant(w, r)
-	if !ok {
-		return
-	}
-	live := r.URL.Query().Get("live")
-	if r.Method == http.MethodGet {
-		state, err := s.controller.GetGoalsState(t.OrgID, live)
-		if err != nil {
-			writeInternalError(w, r, err)
-			return
-		}
-		writeJSON(w, state)
-		return
-	}
-	if r.Method == http.MethodPost {
-		var body struct {
-			ID          int64                 `json:"id"`
-			Title       string                `json:"title"`
-			GiftName    string                `json:"giftName"`
-			TargetUnits int                   `json:"targetUnits"`
-			Milestones  []model.GoalMilestone `json:"milestones"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
-			return
-		}
-		if strings.TrimSpace(body.Title) == "" {
-			writeError(w, http.StatusBadRequest, "title is required")
-			return
-		}
-		if body.TargetUnits < 1 {
-			writeError(w, http.StatusBadRequest, "targetUnits must be >= 1")
-			return
-		}
-
-		if body.ID > 0 {
-			// Update: preserve status/milestones timestamps of the existing goal.
-			// Only goals of the organization's live are found here.
-			state, err := s.controller.GetGoalsState(t.OrgID, live)
-			if err != nil {
-				writeInternalError(w, r, err)
-				return
-			}
-			existing := findGoal(state, body.ID)
-			if existing == nil {
-				writeError(w, http.StatusNotFound, "goal not found")
-				return
-			}
-			existing.Title = body.Title
-			existing.GiftName = body.GiftName
-			existing.TargetUnits = body.TargetUnits
-			if body.Milestones != nil {
-				existing.Milestones = body.Milestones
-			}
-			if err := s.controller.UpdateGoal(*existing); err != nil {
-				writeInternalError(w, r, err)
-				return
-			}
-			writeJSON(w, *existing)
-			return
-		}
-
-		goal, err := s.controller.CreateGoal(t.OrgID, live, body.Title, body.GiftName, body.TargetUnits, body.Milestones)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, goal)
-		return
-	}
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-}
-
-func (s *HTTPServer) handleGoalCancel(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	t, ok := requestTenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := goalIDParam(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.controller.CancelGoal(t.OrgID, r.URL.Query().Get("live"), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, map[string]bool{"success": true})
-}
-
-func (s *HTTPServer) handleGoalComplete(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	t, ok := requestTenant(w, r)
-	if !ok {
-		return
-	}
-	id, err := goalIDParam(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.controller.CompleteGoal(t.OrgID, r.URL.Query().Get("live"), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, map[string]bool{"success": true})
-}
-
-// goalIDParam reads the required ?id= query parameter of the goal
-// cancel/complete endpoints (a live can have several active goals).
-func goalIDParam(r *http.Request) (int64, error) {
-	id, err := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("id é obrigatório")
-	}
-	return id, nil
-}
-
-// findGoal locates a goal by ID in the live's goal state.
-func findGoal(state controller.GoalsState, id int64) *model.GiftGoal {
-	for i := range state.Actives {
-		if state.Actives[i].Goal.ID == id {
-			return &state.Actives[i].Goal
-		}
-	}
-	for i := range state.History {
-		if state.History[i].ID == id {
-			return &state.History[i]
-		}
-	}
-	return nil
 }
 
 func writeJSON(w http.ResponseWriter, data interface{}) {

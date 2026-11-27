@@ -143,40 +143,6 @@ func (db *DB) ClearGifts(orgID string) (int64, error) {
 	return result.RowsAffected()
 }
 
-// GetGiftUnits returns the total gift units (SUM repeat_count) and the number
-// of gift events recorded for one session. When no gift names are given (or only
-// empty strings), all gifts count; otherwise only events whose gift_name matches
-// one of the given names count.
-//
-// Scoped to the session: a goal belongs to the live it was created in, so its
-// progress must not count gifts from other sessions of the same streamer.
-func (db *DB) GetGiftUnits(ref model.LiveRef, giftNames ...string) (units, count int, err error) {
-	if !ref.Valid() {
-		return 0, 0, model.ErrInvalidID
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
-	query := "SELECT COALESCE(SUM(repeat_count), 0), COUNT(*) FROM gifts WHERE live_id = ?"
-	args := []interface{}{ref.ID}
-	seen := make(map[string]bool)
-	for _, name := range giftNames {
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		args = append(args, name)
-	}
-	if len(args) > 1 {
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)-1), ",")
-		query += " AND gift_name IN (" + placeholders + ")"
-	}
-	if err := db.queryRow(query, args...).Scan(&units, &count); err != nil {
-		return 0, 0, fmt.Errorf("query gift units: %w", err)
-	}
-	return units, count, nil
-}
-
 // scanGift reads one gifts row into a model.Gift.
 func scanGift(rows *sql.Rows) (model.Gift, error) {
 	var g model.Gift

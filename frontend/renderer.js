@@ -692,20 +692,6 @@ function translateGiftName(name) {
     return GIFT_TRANSLATIONS[trimmed.toLowerCase()] || trimmed;
 }
 
-// Garante que a biblioteca Chart.js esteja carregada, injetando o script do vendor se necessário.
-function ensureBrowserChart() {
-    if (typeof window.Chart !== 'undefined') {
-        return Promise.resolve();
-    }
-    return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = `${window.location.origin}/vendor/chart.umd.js`;
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error('Não foi possível carregar Chart.js.'));
-        document.head.appendChild(script);
-    });
-}
-
 const usernameInput = document.getElementById('username');
 const connectBtn = document.getElementById('connectBtn');
 const disconnectBtn = document.getElementById('disconnectBtn');
@@ -717,7 +703,6 @@ const pinnedCommentsTableBody = document.getElementById('pinnedCommentsTableBody
 const correlationMessagesTableBody = document.getElementById('correlationMessagesTableBody');
 const rankingTableBody = document.getElementById('rankingTableBody');
 const targetExpirationMinutesInput = document.getElementById('targetExpirationMinutes');
-const chartCanvas = document.getElementById('messageChart');
 const targetGiftHistoryBtn = document.getElementById('targetGiftHistoryBtn');
 const targetGiftsList = document.getElementById('targetGiftsList');
 const availableGiftSelect = document.getElementById('availableGiftSelect');
@@ -725,15 +710,6 @@ const addTargetGiftBtn = document.getElementById('addTargetGiftBtn');
 const targetGiftQuantity = document.getElementById('targetGiftQuantity');
 const targetGiftTag = document.getElementById('targetGiftTag');
 const pinnedCommentHistoryBtn = document.getElementById('pinnedCommentHistoryBtn');
-const goalTitleInput = document.getElementById('goalTitleInput');
-const goalGiftSelect = document.getElementById('goalGiftSelect');
-const goalTargetInput = document.getElementById('goalTargetInput');
-const goalSaveBtn = document.getElementById('goalSaveBtn');
-const goalResetBtn = document.getElementById('goalResetBtn');
-const goalActivesList = document.getElementById('goalActivesList');
-const goalHistoryWrap = document.getElementById('goalHistoryWrap');
-const goalHistoryList = document.getElementById('goalHistoryList');
-const goalMilestoneRows = Array.from(document.querySelectorAll('.goal-milestone-row'));
 const historyModalBackdrop = document.getElementById('historyModalBackdrop');
 const historyModalTitle = document.getElementById('historyModalTitle');
 const historyModalBody = document.getElementById('historyModalBody');
@@ -780,21 +756,7 @@ let rankingMode = (function () {
         return 'engagement';
     }
 })();
-const generateReportBtn = document.getElementById('generateReportBtn');
-const downloadPdfBtn = document.getElementById('downloadPdfBtn');
-const reportWrap = document.getElementById('reportWrap');
-const reportSummary = document.getElementById('reportSummary');
-const reportText = document.getElementById('reportText');
-const reportError = document.getElementById('reportError');
-const participantsSection = document.getElementById('participantsSection');
-const participantsTableWrap = document.getElementById('participantsTableWrap');
-const participantsCount = document.getElementById('participantsCount');
 
-let chart;
-let messageCount = 0;
-let chartData = Array(60).fill(0);
-let giftCount = 0;
-let giftChartData = Array(60).fill(0);
 let autoRemoveTimers = {};
 let pinnedCommentTimers = {};
 let flaggedMessageTimers = {};
@@ -1583,10 +1545,9 @@ function handleListenedMessage(data) {
     }
 }
 
-// Conta e processa uma nova mensagem de chat recebida.
+// Processa uma nova mensagem de chat recebida.
 function handleNewChatMessage(data) {
     rememberLiveUser(data);
-    messageCount++;
     handleListenedMessage(data);
 }
 
@@ -1616,90 +1577,6 @@ function infractionCategoryLabel(category) {
     if (!key) return '—';
     return map[key] || key;
 }
-
-// Cria o gráfico de mensagens/presentes por segundo com Chart.js.
-function createChart(ChartLib) {
-    const ctx = chartCanvas.getContext('2d');
-    return new ChartLib(ctx, {
-        type: 'line',
-        data: {
-            labels: Array(60).fill('').map((_, index) => `${60 - index}s atrás`),
-            datasets: [
-                {
-                    label: 'Mensagens/s',
-                    data: chartData,
-                    borderColor: '#fe2c55',
-                    backgroundColor: 'rgba(254, 44, 85, 0.1)',
-                    fill: true,
-                    tension: 0.4
-                },
-                {
-                    label: 'Presentes/s',
-                    data: giftChartData,
-                    borderColor: '#22c55e',
-                    backgroundColor: 'rgba(34, 197, 94, 0.1)',
-                    fill: true,
-                    tension: 0.4
-                }
-            ]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            layout: {
-                padding: 8
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    grid: {
-                        color: 'rgba(255, 255, 255, 0.08)',
-                        background: 'rgba(18, 21, 31, 0.6)',
-                        drawBorder: false
-                    },
-                    ticks: {
-                        stepSize: 1,
-                        color: '#9aa0aa',
-                        padding: 8
-                    },
-                    border: { display: false }
-                },
-                x: {
-                    display: false,
-                    grid: { display: false }
-                }
-            },
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                    labels: {
-                        color: '#f2f3f5',
-                        padding: 16,
-                        usePointStyle: true,
-                        boxWidth: 8
-                    }
-                }
-            },
-            animation: false
-        }
-    });
-}
-
-setInterval(() => {
-    if (!chart) {
-        return;
-    }
-    chartData.push(messageCount);
-    chartData.shift();
-    messageCount = 0;
-
-    giftChartData.push(giftCount);
-    giftChartData.shift();
-    giftCount = 0;
-
-    chart.update();
-}, 1000);
 
 targetGiftHistoryBtn.addEventListener('click', () => openHistoryModal('target-gifts'));
 pinnedCommentHistoryBtn.addEventListener('click', () => openHistoryModal('pinned-comments'));
@@ -1734,14 +1611,8 @@ if (rankingModeEngagementBtn) {
 if (rankingModeTikTokBtn) {
     rankingModeTikTokBtn.addEventListener('click', () => applyRankingMode('tiktok'));
 }
-if (generateReportBtn) {
-    generateReportBtn.addEventListener('click', () => loadReport());
-}
-if (downloadPdfBtn) {
-    downloadPdfBtn.addEventListener('click', () => generateLivePdf());
-}
 
-// --- Sorteio de pergunta de seguidor (botão debaixo do gráfico) ---
+// --- Sorteio de pergunta de seguidor ---
 const questionDrawBtn = document.getElementById('questionDrawBtn');
 const questionModalBackdrop = document.getElementById('questionModalBackdrop');
 const questionModalBody = document.getElementById('questionModalBody');
@@ -2017,7 +1888,6 @@ function clearTables() {
     }
     flaggedMessageTimers = {};
     clearHistories();
-    resetGoalDisplay();
 }
 
 // Trata eventos de status de conexão (conectado, reconectando ou erro).
@@ -2482,7 +2352,6 @@ if (giftSearchInput) {
 
 // Adiciona/incrementa um presente recebido na tabela "todos os presentes".
 function addAllGiftToList(gift) {
-    giftCount++;
     rememberLiveUser(gift);
 
     const quantity = Math.max(1, Number(gift.repeatCount) || 1);
@@ -2842,9 +2711,8 @@ async function loadInitialState() {
             ]);
         }
 
-        // Carrega ranking e metas mesmo desconectado (vazio se não houver live).
+        // Carrega ranking mesmo desconectado (vazio se não houver live).
         loadRanking();
-        loadGoals();
         loadForecast();
         loadSorteio();
         loadEnquete();
@@ -2942,7 +2810,6 @@ function setupEventStream() {
         if (data.connected && data.username) {
             usernameInput.value = data.username;
             applyConnectedState(data.username);
-            loadGoals();
         } else {
             applyDisconnectedState('Desconectado pelo usuário');
         }
@@ -3030,48 +2897,6 @@ function setupEventStream() {
             renderForecast(JSON.parse(event.data));
         } catch (error) {
             console.error('[Frontend] Falha ao processar previsão:', error);
-        }
-    });
-
-    eventSource.addEventListener('goal-update', event => {
-        try {
-            const data = JSON.parse(event.data);
-            if (!data.progress) return;
-            const card = findGoalCard(data.progress.goal && data.progress.goal.id);
-            if (card) updateGoalCard(card, data.progress);
-            else loadGoals();
-        } catch (error) {
-            console.error('[Frontend] Falha ao processar goal-update:', error);
-        }
-    });
-
-    eventSource.addEventListener('goal-unlocked', event => {
-        try {
-            const data = JSON.parse(event.data);
-            if (data.progress) {
-                const card = findGoalCard(data.progress.goal && data.progress.goal.id);
-                if (card) updateGoalCard(card, data.progress);
-                else loadGoals();
-            }
-            const unlocked = data.newlyUnlockedMilestones || data.unlockedMilestones || [];
-            if (unlocked.length > 0) {
-                const percent = data.progress ? Math.round(data.progress.percent) : 0;
-                const reward = unlocked[0].reward ? translateGiftName(unlocked[0].reward) : 'recompensa';
-                showGoalToast(`🎉 ${percent}% — recompensa: ${reward}`);
-            }
-        } catch (error) {
-            console.error('[Frontend] Falha ao processar goal-unlocked:', error);
-        }
-    });
-
-    eventSource.addEventListener('goal-completed', event => {
-        try {
-            const data = JSON.parse(event.data);
-            if (!data.progress) return;
-            showGoalToast(`🎉 Meta "${data.progress.goal.title}" concluída!`);
-            loadGoals();
-        } catch (error) {
-            console.error('[Frontend] Falha ao processar goal-completed:', error);
         }
     });
 
@@ -3277,332 +3102,6 @@ function renderRanking(ranking) {
         trTotal.appendChild(tdValue);
         rankingTableBody.appendChild(trTotal);
     }
-}
-
-// --- Relatório Pós-Live ---
-// Armazena o último relatório + lista de presentes para gerar o PDF.
-let lastReportData = null;
-let lastParticipants = [];
-
-function jsPDFAvailable() {
-    return typeof window !== 'undefined' && !!window.jspdf && !!window.jspdf.jsPDF;
-}
-
-function getJsPDFCtor() {
-    return (window.jspdf && window.jspdf.jsPDF) || null;
-}
-
-function docPageCount(doc) {
-    if (typeof doc.getNumberOfPages === 'function') return doc.getNumberOfPages();
-    if (doc.internal && typeof doc.internal.getNumberOfPages === 'function') {
-        return doc.internal.getNumberOfPages();
-    }
-    return 1;
-}
-
-async function loadReportParticipants() {
-    try {
-        // A lista de presentes deve ser completa e previsível, sem depender do
-        // modo de ranking que o usuário selecionou na tela.
-        const response = await fetch('/api/ranking?mode=engagement');
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        const ranking = await response.json();
-        return { participants: Array.isArray(ranking.userRanks) ? ranking.userRanks : [], unavailable: false };
-    } catch (error) {
-        console.error('[Frontend] Falha ao carregar participantes do relatório:', error);
-        return { participants: [], unavailable: true };
-    }
-}
-
-async function loadReport() {
-    if (!generateReportBtn) return;
-    generateReportBtn.disabled = true;
-    const originalText = generateReportBtn.textContent;
-    generateReportBtn.textContent = 'Gerando...';
-    reportWrap.style.display = 'block';
-    reportError.style.display = 'none';
-    reportSummary.innerHTML = '';
-    reportText.textContent = 'Gerando relatório, aguarde...';
-    participantsSection.style.display = 'none';
-    reportWrap.querySelectorAll('.jspdf-error').forEach(el => el.remove());
-    if (downloadPdfBtn) downloadPdfBtn.disabled = true;
-    // Reseta o estado para não reutilizar resultados de execuções anteriores.
-    lastReportData = null;
-    lastParticipants = [];
-    try {
-        const participantsPromise = loadReportParticipants();
-        const reportRes = await fetch('/api/report');
-        if (!reportRes.ok) throw new Error(`status ${reportRes.status}`);
-        const report = await reportRes.json();
-        if (report.error) {
-            reportText.textContent = '';
-            reportError.textContent = 'Erro: ' + report.error;
-            reportError.style.display = 'block';
-        } else {
-            reportError.style.display = 'none';
-            renderReport(report);
-            lastReportData = report;
-            // Mesmo sem participantes, o PDF do resumo (duração/mensagens) é útil,
-            // desde que a biblioteca de PDF tenha carregado.
-            if (downloadPdfBtn) downloadPdfBtn.disabled = !jsPDFAvailable();
-            if (!jsPDFAvailable()) {
-                // jsPDF não carregou (CDN bloqueado/falhou): avisa em vez de falhar em silêncio.
-                const existing = reportWrap.querySelectorAll('.jspdf-error');
-                existing.forEach(el => el.remove());
-                const line = document.createElement('div');
-                line.className = 'report-error jspdf-error';
-                line.style.display = 'block';
-                line.textContent = 'Não foi possível carregar a biblioteca de PDF. Tente novamente ou verifique a conexão.';
-                reportWrap.appendChild(line);
-            }
-            const participantResult = await participantsPromise;
-            lastParticipants = participantResult.participants;
-            renderParticipants(lastParticipants, participantResult.unavailable);
-        }
-    } catch (error) {
-        reportText.textContent = '';
-        reportError.textContent = 'Falha ao conectar com o servidor.';
-        reportError.style.display = 'block';
-        console.error('[Frontend] Falha ao gerar relatório:', error);
-    } finally {
-        generateReportBtn.disabled = false;
-        generateReportBtn.textContent = originalText;
-    }
-}
-
-// Monta o resumo e o texto do relatório pós-live.
-function renderReport(report) {
-    if (!reportSummary) return;
-    reportSummary.innerHTML = '';
-    const stats = [
-        { value: report.durationMinutes != null ? report.durationMinutes + ' min' : '—', label: 'Duração' },
-        { value: report.messageCount || 0, label: 'Mensagens' },
-        { value: report.participantCount || 0, label: 'Participantes' },
-        { value: report.giftCount || 0, label: 'Presentes' },
-        { value: report.giftTotal || 0, label: 'Total presentes' },
-        { value: report.giftValue || 0, label: 'Valor 💎' }
-    ];
-    stats.forEach(stat => {
-        const box = document.createElement('div');
-        box.className = 'report-stat';
-        box.innerHTML = '<div class="stat-value">' + escapeHtml(String(stat.value)) + '</div><div class="stat-label">' + escapeHtml(stat.label) + '</div>';
-        reportSummary.appendChild(box);
-    });
-    reportText.textContent = report.summary || 'Relatório indisponível.';
-}
-
-// Monta a tabela com todos os presentes da live (reaproveita /api/ranking).
-function renderParticipants(participants, unavailable = false) {
-    if (!participantsSection || !participantsTableWrap || !participantsCount) return;
-    const list = (participants || []).slice().sort((a, b) => (b.score || 0) - (a.score || 0));
-    participantsCount.textContent = String(list.length);
-    if (list.length === 0) {
-        participantsSection.style.display = '';
-        participantsTableWrap.innerHTML = '';
-        const emptyState = document.createElement('div');
-        emptyState.style.color = 'var(--text-muted)';
-        emptyState.style.fontSize = '0.85em';
-        emptyState.style.padding = '10px 2px';
-        emptyState.textContent = unavailable
-            ? 'O resumo foi gerado, mas não foi possível carregar a lista de presentes.'
-            : 'Nenhum participante registrado nesta live.';
-        participantsTableWrap.appendChild(emptyState);
-        if (downloadPdfBtn) downloadPdfBtn.disabled = !jsPDFAvailable();
-        return;
-    }
-    participantsSection.style.display = '';
-    const table = document.createElement('table');
-    table.className = 'report-participants-table';
-    const thead = document.createElement('thead');
-    thead.innerHTML = '<tr>' +
-        '<th class="col-rank">#</th>' +
-        '<th class="col-name">Nome</th>' +
-        '<th class="col-msg">Mens.</th>' +
-        '<th class="col-gift">Present.</th>' +
-        '<th class="col-like">Curt.</th>' +
-        '<th class="col-time">Tempo na live</th>' +
-        '</tr>';
-    table.appendChild(thead);
-    const tbody = document.createElement('tbody');
-    list.forEach((user, idx) => {
-        const row = document.createElement('tr');
-        const cells = [
-            ['col-rank', idx + 1],
-            ['col-name', user.nickname || user.uniqueId || '—'],
-            ['col-msg', user.messageCount || 0],
-            ['col-gift', user.giftCount || 0],
-            ['col-like', user.likeCount || 0],
-            ['col-time', participantDuration(user.firstSeen, user.lastSeen)]
-        ];
-        cells.forEach(([className, value]) => {
-            const cell = document.createElement('td');
-            cell.className = className;
-            cell.textContent = String(value);
-            row.appendChild(cell);
-        });
-        tbody.appendChild(row);
-    });
-    table.appendChild(tbody);
-    participantsTableWrap.innerHTML = '';
-    participantsTableWrap.appendChild(table);
-    if (downloadPdfBtn) downloadPdfBtn.disabled = !jsPDFAvailable();
-}
-
-// Calcula o tempo de permanência na live a partir de firstSeen/lastSeen (RFC3339).
-function participantDuration(firstSeen, lastSeen) {
-    const start = new Date(firstSeen).getTime();
-    const end = new Date(lastSeen).getTime();
-    if (isNaN(start) || isNaN(end) || end <= start) {
-        return '—';
-    }
-    const secs = Math.floor((end - start) / 1000);
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = secs % 60;
-    const pad2 = n => String(n).padStart(2, '0');
-    return (h > 0 ? h + 'h ' : '') + m + 'min ' + pad2(s) + 's';
-}
-
-// Gera o PDF do resumo da live (nome, duração e lista de presentes) com jsPDF.
-function generateLivePdf() {
-    if (!lastReportData || !jsPDFAvailable()) {
-        return;
-    }
-    const report = lastReportData;
-    const jsPDF = getJsPDFCtor();
-    const participants = (lastParticipants || []).slice().sort((a, b) => (b.score || 0) - (a.score || 0));
-    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-    const marginL = 40;
-    const marginR = 40;
-    const top = 60;
-    const pageW = doc.internal.pageSize.getWidth();
-    const pageH = doc.internal.pageSize.getHeight();
-    const bottom = pageH - 40;
-
-    // Cabeçalho
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text('Resumo da Live', marginL, top);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(11);
-    doc.text('Live: ' + (report.liveName || '—'), marginL, top + 18);
-
-    // Metadados
-    const meta = [
-        ['Início', formatReportDateTime(report.startedAt)],
-        ['Fim', formatReportDateTime(report.endedAt)],
-        ['Duração', report.durationMinutes != null ? report.durationMinutes + ' min' : '—'],
-        ['Participantes', String(participants.length)],
-        ['Mensagens', String(report.messageCount || 0)],
-        ['Presentes', String(report.giftCount || 0)]
-    ];
-    let y = top + 36;
-    doc.setFontSize(9);
-    meta.forEach(([label, value]) => {
-        doc.setFont('helvetica', 'bold');
-        doc.text(label + ':', marginL, y);
-        doc.setFont('helvetica', 'normal');
-        doc.text(String(value), marginL + 80, y);
-        y += 13;
-    });
-
-    // Separador
-    doc.setLineWidth(0.5);
-    doc.line(marginL, y + 6, pageW - marginR, y + 6);
-
-    // Tabela de presentes
-    const headers = ['#', 'Nome', 'Mens.', 'Present.', 'Curt.', 'Tempo'];
-    const colW = [28, 198, 52, 58, 52, 86];
-    const rowH = 17;
-
-    // Desenha o cabeçalho da tabela na posição y; retorna o y após o cabeçalho.
-    // É reutilizado a cada quebra de página para as colunas não ficarem órfãs.
-    function drawTableHeader(y) {
-        doc.setFillColor(40, 40, 40);
-        // Fundo escuro da faixa de cabeçalho (evita texto branco invisível no branco).
-        doc.rect(marginL, y, pageW - marginL - marginR, 15, 'F');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        let cx = marginL;
-        colW.forEach((w, i) => {
-            doc.setTextColor(255, 255, 255);
-            doc.text(headers[i], cx + 4, y + 11);
-            cx += w;
-        });
-        doc.setLineWidth(0.3);
-        doc.setDrawColor(180);
-        doc.line(marginL, y + 4, pageW - marginR, y + 4);
-        doc.setTextColor(0, 0, 0);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.5);
-        return y + 16;
-    }
-
-    // Garante que a próxima linha cabe na página atual. Se não, cria página nova
-    // (redefinindo y) e redesenha o cabeçalho da tabela.
-    function ensurePage(y) {
-        if (y + rowH > bottom) {
-            doc.addPage();
-            y = drawTableHeader(top);
-        }
-        return y;
-    }
-
-    let ty = drawTableHeader(y + 22);
-
-    doc.setFontSize(8.5);
-    participants.forEach((user, idx) => {
-        ty = ensurePage(ty);
-        const tempo = participantDuration(user.firstSeen, user.lastSeen);
-        const name = truncate(user.nickname || user.uniqueId || '—', 38);
-        const cells = [String(idx + 1), name, String(user.messageCount || 0), String(user.giftCount || 0), String(user.likeCount || 0), tempo];
-        if (idx % 2 === 0) {
-            doc.setFillColor(245, 245, 245);
-            doc.rect(marginL, ty, pageW - marginL - marginR, rowH, 'F');
-        }
-        let cx2 = marginL;
-        cells.forEach((cell, i) => {
-            doc.text(cell, cx2 + 4, ty + 11.5);
-            cx2 += colW[i];
-        });
-        ty += rowH;
-    });
-
-    // Rodapé em todas as páginas.
-    const generated = 'Gerado em ' + new Date().toLocaleString('pt-BR');
-    const pages = docPageCount(doc);
-    for (let p = 1; p <= pages; p++) {
-        doc.setPage(p);
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(8);
-        doc.setTextColor(120);
-        doc.text(generated + ' • p. ' + p + '/' + pages, marginL, pageH - 20);
-    }
-    doc.setTextColor(0, 0, 0);
-    doc.setFont('helvetica', 'normal');
-    doc.save(reportPdfFilename(report.liveName));
-}
-
-function formatReportDateTime(value) {
-    if (!value) return '—';
-    const date = new Date(value);
-    if (isNaN(date.getTime())) return String(value);
-    return date.toLocaleString('pt-BR');
-}
-
-function reportPdfFilename(liveName) {
-    const safeName = String(liveName || 'live')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-zA-Z0-9_-]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 80) || 'live';
-    return `resumo-live-${safeName}.pdf`;
-}
-
-function truncate(value, max) {
-    value = String(value);
-    return value.length > max ? value.slice(0, max - 1) + '…' : value;
 }
 
 // Escapa caracteres HTML para inserção segura.
@@ -3841,19 +3340,15 @@ function setSelectValue(el, value) {
     el.value = target;
 }
 
-// Preenche os selects de presentes (alvo, meta e recompensas) com opções traduzidas.
+// Preenche o select de presentes alvos com opções traduzidas.
 function populateAvailableGifts(gifts) {
     if (!Array.isArray(gifts) || gifts.length === 0) {
         return;
     }
     const unique = [...new Set(gifts.map(gift => String(gift || '').trim()).filter(Boolean))];
     unique.sort((a, b) => a.localeCompare(b, 'pt'));
-    // O dropdown de presentes alvos, o de metas da live e os de recompensa dos
-    // milestones compartilham as mesmas opções; apenas o placeholder difere.
     const selects = [
-        { el: availableGiftSelect, placeholder: 'Selecione um presente...' },
-        { el: goalGiftSelect, placeholder: 'Todos os presentes' },
-        ...goalMilestoneRows.map(row => ({ el: row.querySelector('.goal-ms-reward'), placeholder: 'Recompensa' }))
+        { el: availableGiftSelect, placeholder: 'Selecione um presente...' }
     ];
     for (const { el, placeholder } of selects) {
         if (!el) continue;
@@ -4035,326 +3530,6 @@ async function addTargetGift() {
 }
 
 addTargetGiftBtn.addEventListener('click', addTargetGift);
-
-// --- Metas da Live ---
-
-let currentGoalId = 0;
-let goalToastTimer = null;
-
-// Exibe um toast temporário de aviso de meta.
-function showGoalToast(message) {
-    let toast = document.getElementById('goalToast');
-    if (!toast) {
-        toast = document.createElement('div');
-        toast.id = 'goalToast';
-        toast.className = 'goal-toast';
-        document.body.appendChild(toast);
-    }
-    toast.textContent = message;
-    toast.classList.add('show');
-    if (goalToastTimer) clearTimeout(goalToastTimer);
-    goalToastTimer = setTimeout(() => toast.classList.remove('show'), 6000);
-}
-
-// Atualiza os botões do formulário de metas conforme edição/criação.
-function updateGoalButtons() {
-    if (goalSaveBtn) goalSaveBtn.textContent = currentGoalId ? 'Atualizar' : 'Salvar';
-    if (goalResetBtn) goalResetBtn.hidden = !currentGoalId;
-}
-
-// Monta o texto de progresso (unidades / alvo) de uma meta.
-function goalUnitsText(goal, units) {
-    const giftName = (goal && goal.giftName) || '';
-    const target = (goal && goal.targetUnits) || 0;
-    return giftName
-        ? `${units} / ${target} ${translateGiftName(giftName)}`
-        : `${units} / ${target} unidades`;
-}
-
-// Cria a linha visual de um marco (milestone) de meta.
-function buildMilestoneRow(m) {
-    const row = document.createElement('div');
-    row.className = 'goal-milestone' + (m.unlocked ? ' unlocked' : '');
-    const units = document.createElement('span');
-    units.className = 'goal-ms-units-label';
-    units.textContent = `${m.atUnits} unidades`;
-    const reward = document.createElement('span');
-    reward.className = 'goal-ms-reward-label';
-    reward.textContent = m.reward ? translateGiftName(m.reward) : '—';
-    const badge = document.createElement('span');
-    badge.className = 'goal-ms-badge' + (m.unlocked ? ' on' : '');
-    badge.textContent = m.unlocked ? '🎉 Desbloqueado' : '🔒 Pendente';
-    row.append(units, reward, badge);
-    return row;
-}
-
-// Cria o card visual de uma meta ativa com progresso e marcos.
-function buildGoalCard(progress) {
-    const goal = progress.goal;
-    const pct = Math.max(0, Math.min(100, progress.percent || 0));
-    const card = document.createElement('div');
-    card.className = 'goal-active-card';
-    card.dataset.goalId = String(goal.id);
-
-    const head = document.createElement('div');
-    head.className = 'goal-active-head';
-    const title = document.createElement('span');
-    title.className = 'goal-active-title';
-    title.textContent = goal.giftName
-        ? `${goal.title} — ${translateGiftName(goal.giftName)}`
-        : goal.title;
-    title.title = 'Clique para editar';
-    title.addEventListener('click', () => fillGoalForm(goal));
-    const actions = document.createElement('div');
-    actions.className = 'goal-active-actions';
-    const cancelBtn = document.createElement('button');
-    cancelBtn.className = 'small-btn';
-    cancelBtn.type = 'button';cancelBtn.classList.add('owner-control');
-    cancelBtn.textContent = 'Cancelar';
-    cancelBtn.addEventListener('click', e => { e.stopPropagation(); cancelGoal(goal.id); });
-    const completeBtn = document.createElement('button');
-    completeBtn.className = 'small-btn owner-control';
-    completeBtn.type = 'button';completeBtn.classList.add('owner-control');
-    completeBtn.textContent = 'Concluir';
-    completeBtn.addEventListener('click', e => { e.stopPropagation(); completeGoal(goal.id); });
-    actions.append(cancelBtn, completeBtn);
-    head.append(title, actions);
-
-    const box = document.createElement('div');
-    box.className = 'goal-progress';
-    const info = document.createElement('div');
-    info.className = 'goal-progress-info';
-    const percent = document.createElement('span');
-    percent.className = 'goal-progress-percent';
-    percent.textContent = `${Math.round(pct)}%`;
-    const unitsLabel = document.createElement('span');
-    unitsLabel.textContent = goalUnitsText(goal, progress.units || 0);
-    info.append(percent, unitsLabel);
-    const track = document.createElement('div');
-    track.className = 'goal-progress-track';
-    const bar = document.createElement('div');
-    bar.className = 'goal-progress-bar';
-    bar.style.width = `${pct}%`;
-    track.appendChild(bar);
-    box.append(info, track);
-
-    card.append(head, box);
-    ((goal.milestones) || []).forEach(m => card.appendChild(buildMilestoneRow(m)));
-    return card;
-}
-
-// Renderiza a lista de metas ativas.
-function renderActivesList(actives) {
-    if (!goalActivesList) return;
-    goalActivesList.innerHTML = '';
-    (actives || []).forEach(progress => goalActivesList.appendChild(buildGoalCard(progress)));
-}
-
-// Atualiza um card de meta existente com o progresso recebido.
-function updateGoalCard(card, progress) {
-    const goal = progress.goal;
-    const pct = Math.max(0, Math.min(100, progress.percent || 0));
-    const percent = card.querySelector('.goal-progress-percent');
-    if (percent) percent.textContent = `${Math.round(pct)}%`;
-    const unitsLabel = card.querySelector('.goal-progress-info span:last-child');
-    if (unitsLabel) unitsLabel.textContent = goalUnitsText(goal, progress.units || 0);
-    const bar = card.querySelector('.goal-progress-bar');
-    if (bar) bar.style.width = `${pct}%`;
-    card.querySelectorAll('.goal-milestone').forEach(el => el.remove());
-    ((goal.milestones) || []).forEach(m => card.appendChild(buildMilestoneRow(m)));
-}
-
-// Localiza o card de meta pelo id.
-function findGoalCard(goalId) {
-    if (!goalActivesList || !goalId) return null;
-    return goalActivesList.querySelector(`.goal-active-card[data-goal-id="${goalId}"]`);
-}
-
-// Preenche o formulário de metas para editar uma meta existente.
-function fillGoalForm(goal) {
-    currentGoalId = goal ? goal.id : 0;
-    if (goalTitleInput) goalTitleInput.value = goal ? goal.title : '';
-    if (goalGiftSelect) setSelectValue(goalGiftSelect, goal && goal.giftName ? goal.giftName : '');
-    if (goalTargetInput) goalTargetInput.value = goal && goal.targetUnits ? String(goal.targetUnits) : '';
-    const milestones = (goal && goal.milestones) || [];
-    goalMilestoneRows.forEach((row, i) => {
-        const m = milestones[i];
-        const unitsInput = row.querySelector('.goal-ms-units');
-        const rewardInput = row.querySelector('.goal-ms-reward');
-        if (unitsInput) unitsInput.value = m && m.atUnits ? String(m.atUnits) : '';
-        if (rewardInput) setSelectValue(rewardInput, m ? (m.reward || '') : '');
-    });
-    updateGoalButtons();
-}
-
-// Limpa o formulário de metas para criação.
-function resetGoalForm() {
-    currentGoalId = 0;
-    if (goalTitleInput) goalTitleInput.value = '';
-    if (goalGiftSelect) goalGiftSelect.value = '';
-    if (goalTargetInput) goalTargetInput.value = '';
-    goalMilestoneRows.forEach(row => {
-        const unitsInput = row.querySelector('.goal-ms-units');
-        const rewardInput = row.querySelector('.goal-ms-reward');
-        if (unitsInput) unitsInput.value = '';
-        if (rewardInput) setSelectValue(rewardInput, '');
-    });
-    updateGoalButtons();
-}
-
-// Reseta o formulário, as metas ativas e o histórico exibidos.
-function resetGoalDisplay() {
-    resetGoalForm();
-    renderActivesList([]);
-    renderGoalHistory([]);
-}
-
-// Coleta e valida os marcos preenchidos no formulário.
-function collectMilestones() {
-    return goalMilestoneRows.map(row => {
-        const rawUnits = parseInt(row.querySelector('.goal-ms-units').value, 10);
-        const reward = row.querySelector('.goal-ms-reward').value.trim();
-        return {
-            atUnits: Number.isNaN(rawUnits) ? 0 : rawUnits,
-            reward
-        };
-    }).filter(m => m.atUnits > 0 || m.reward !== '');
-}
-
-// Renderiza o histórico de metas concluídas/canceladas.
-function renderGoalHistory(history) {
-    if (!goalHistoryList || !goalHistoryWrap) return;
-    goalHistoryList.innerHTML = '';
-    if (!history || history.length === 0) {
-        goalHistoryWrap.hidden = true;
-        return;
-    }
-    goalHistoryWrap.hidden = false;
-    history.forEach(goal => {
-        const item = document.createElement('div');
-        item.className = 'goal-history-item';
-        const title = document.createElement('span');
-        title.className = 'goal-history-title';
-        const giftName = goal.giftName || '';
-        title.textContent = giftName
-            ? `${goal.title} — ${goal.targetUnits} ${translateGiftName(giftName)}`
-            : `${goal.title} — ${goal.targetUnits} unidades`;
-        const tag = document.createElement('span');
-        tag.className = `goal-status-tag ${goal.status}`;
-        tag.textContent = goal.status === 'completed' ? 'Concluída'
-            : goal.status === 'cancelled' ? 'Cancelada'
-            : goal.status;
-        item.append(title, tag);
-        goalHistoryList.appendChild(item);
-    });
-}
-
-// Busca e renderiza as metas ativas e o histórico.
-async function loadGoals() {
-    try {
-        const response = await fetch('/api/goals');
-        if (!response.ok) {
-            console.error('[Frontend] loadGoals: status', response.status);
-            return;
-        }
-        const state = await response.json();
-        renderActivesList(state.actives || []);
-        renderGoalHistory(state.history || []);
-        if (currentGoalId > 0 && !(state.actives || []).some(p => p.goal.id === currentGoalId)) {
-            resetGoalForm(); // a meta em edição foi concluída/cancelada
-        }
-    } catch (error) {
-        console.error('[Frontend] loadGoals: erro:', error);
-    }
-}
-
-// Valida e salva (cria ou atualiza) uma meta.
-async function saveGoal() {
-    const title = goalTitleInput ? goalTitleInput.value.trim() : '';
-    const giftName = goalGiftSelect ? goalGiftSelect.value.trim() : '';
-    const targetUnits = goalTargetInput ? parseInt(goalTargetInput.value, 10) : NaN;
-    if (!title) {
-        showGoalToast('Dê um título à meta.');
-        return;
-    }
-    if (!targetUnits || targetUnits < 1) {
-        showGoalToast('Defina a meta em unidades (mínimo 1).');
-        return;
-    }
-    try {
-        const res = await fetch('/api/goals', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                ...(currentGoalId ? { id: currentGoalId } : {}),
-                title,
-                giftName,
-                targetUnits,
-                milestones: collectMilestones()
-            })
-        });
-        if (!res.ok) {
-            let message = `status ${res.status}`;
-            try {
-                const payload = await res.json();
-                if (payload.error) message = payload.error;
-            } catch (e) { /* mantém mensagem padrão */ }
-            showGoalToast(`Erro ao salvar meta: ${message}`);
-            return;
-        }
-        const saved = await res.json();
-        const wasEdit = currentGoalId > 0;
-        currentGoalId = saved.id;
-        await loadGoals();
-        if (!wasEdit) resetGoalForm(); // formulário pronto para a próxima meta
-        showGoalToast(wasEdit ? 'Meta atualizada.' : 'Meta criada.');
-    } catch (error) {
-        console.error('[Frontend] saveGoal: erro:', error);
-        showGoalToast('Erro ao salvar meta.');
-    }
-}
-
-// Cancela uma meta após confirmação.
-async function cancelGoal(goalId) {
-    if (!goalId) return;
-    if (!confirm('Cancelar a meta?')) return;
-    try {
-        const res = await fetch(`/api/goals/cancel?id=${goalId}`, { method: 'POST' });
-        if (!res.ok) {
-            showGoalToast('Erro ao cancelar a meta.');
-            return;
-        }
-        if (currentGoalId === goalId) resetGoalForm();
-        await loadGoals();
-        showGoalToast('Meta cancelada.');
-    } catch (error) {
-        console.error('[Frontend] cancelGoal: erro:', error);
-        showGoalToast('Erro ao cancelar a meta.');
-    }
-}
-
-// Conclui uma meta manualmente após confirmação.
-async function completeGoal(goalId) {
-    if (!goalId) return;
-    if (!confirm('Concluir a meta agora?')) return;
-    try {
-        const res = await fetch(`/api/goals/complete?id=${goalId}`, { method: 'POST' });
-        if (!res.ok) {
-            showGoalToast('Erro ao concluir a meta.');
-            return;
-        }
-        if (currentGoalId === goalId) resetGoalForm();
-        await loadGoals();
-        showGoalToast('🎉 Meta concluída!');
-    } catch (error) {
-        console.error('[Frontend] completeGoal: erro:', error);
-        showGoalToast('Erro ao concluir a meta.');
-    }
-}
-
-goalSaveBtn.addEventListener('click', saveGoal);
-goalResetBtn.addEventListener('click', resetGoalForm);
-updateGoalButtons();
 
 // --- Administração: assinantes ---
 
@@ -4652,7 +3827,7 @@ if (adminLivesMoreBtn) {
     });
 }
 
-// Inicializa a aplicação (auth, gráfico, estado inicial, SSE e admin).
+// Inicializa a aplicação (auth, estado inicial, SSE e admin).
 async function bootstrap() {
     const user = await window.TLMAuth.requireSession();
     if (!user) return;
@@ -4662,19 +3837,6 @@ async function bootstrap() {
     await loadAllowedLiveChoices();
 
     renderTargetGifts();
-
-    try {
-        await ensureBrowserChart();
-        const ChartLib = window.Chart;
-        if (!ChartLib) {
-            throw new Error('Chart.js indisponível.');
-        }
-        chart = createChart(ChartLib);
-    } catch (e) {
-        console.error('Chart.js init error:', e);
-        setStatus(`Erro ao iniciar gráfico: ${e.message}`, 'error');
-        // Don't return; let the rest of bootstrap run.
-    }
 
     await loadInitialState();
     setupEventStream();

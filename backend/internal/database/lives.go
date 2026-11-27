@@ -8,37 +8,6 @@ import (
 	"time"
 )
 
-// LiveFirstSeen returns the earliest recorded timestamp for a live.
-func (db *DB) LiveFirstSeen(orgID, liveName string) (string, error) {
-	orgID, err := requireOrg(orgID)
-	if err != nil {
-		return "", err
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
-	var ts sql.NullString
-	query := `SELECT MIN(timestamp) FROM (
-		SELECT timestamp FROM user_messages WHERE ` + orgSessions + ` AND live_name = ?
-		UNION ALL SELECT timestamp FROM gifts WHERE ` + orgSessions + ` AND live_name = ?
-		UNION ALL SELECT timestamp FROM likes WHERE ` + orgSessions + ` AND live_name = ?
-		UNION ALL SELECT received_at FROM target_gift_history WHERE ` + orgSessions + ` AND live_name = ?
-		UNION ALL SELECT timestamp FROM anomaly_logs WHERE ` + orgSessions + ` AND live_name = ?
-	)`
-	err = db.queryRow(query, orgID, liveName, orgID, liveName, orgID, liveName, orgID, liveName, orgID, liveName).Scan(&ts)
-	if err != nil {
-		return "", fmt.Errorf("query live first seen: %w", err)
-	}
-	if !ts.Valid || ts.String == "" {
-		return "", nil
-	}
-	at, perr := parseStoredTime(ts.String)
-	if perr != nil {
-		return ts.String, nil
-	}
-	return at.UTC().Format(time.RFC3339), nil
-}
-
 // ListLives returns one row per live session, most recent first.
 //
 // Sessions are real rows in live_sessions, so legacy data backfilled from the
@@ -57,8 +26,8 @@ func (db *DB) ListLives(orgID string, limit int) ([]model.Live, error) {
 		limit = 100
 	}
 
-	// Event count covers the event tables only: gift_goals and room_like_totals
-	// are session metadata, not events.
+	// Event count covers the event tables only: room_like_totals is session
+	// metadata, not an event.
 	query := `
 		SELECT s.id, s.live_name, s.day, s.started_at, s.ended_at, COALESCE(e.events, 0) AS events
 		FROM live_sessions s

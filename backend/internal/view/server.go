@@ -144,11 +144,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/api/enquete/stop", s.handleEnqueteStop)
 	mux.HandleFunc("/api/enquete/reset", s.handleEnqueteReset)
 	mux.HandleFunc("/api/forecast", s.handleForecast)
-	mux.HandleFunc("/api/report", s.handleReport)
 	mux.HandleFunc("/api/profile", s.handleProfile)
-	mux.HandleFunc("/api/goals", s.handleGoals)
-	mux.HandleFunc("/api/goals/cancel", s.handleGoalCancel)
-	mux.HandleFunc("/api/goals/complete", s.handleGoalComplete)
 	mux.HandleFunc("/api/admin/lives", s.handleAdminLives)
 	mux.HandleFunc("/api/admin/lives/session/delete", s.handleAdminLivesSessionDelete)
 	mux.HandleFunc("/api/admin/lives/delete", s.handleAdminLivesDelete)
@@ -228,17 +224,6 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	if pix := s.controller.GetPixQueueService(); pix != nil {
 		pix.SetBroadcaster(s.publishSSE)
 	}
-
-	// Goal progress updates (fired by the controller after gift events).
-	s.controller.SetGoalCallback(func(update controller.GoalUpdate) {
-		s.publishSSE(update.OrgID, "goal-update", update)
-		if len(update.NewlyUnlockedMilestones) > 0 {
-			s.publishSSE(update.OrgID, "goal-unlocked", update)
-		}
-		if update.Completed {
-			s.publishSSE(update.OrgID, "goal-completed", update)
-		}
-	})
 
 	forecastCtx, cancelForecast := context.WithCancel(context.Background())
 	defer cancelForecast()

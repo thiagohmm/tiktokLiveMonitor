@@ -18,7 +18,6 @@ import (
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/ranking"
-	"github.com/thiagohmm/tiktok-live-monitor/internal/report"
 )
 
 // MessageCache is an in-memory write-behind buffer for user messages.
@@ -35,13 +34,11 @@ type AppController struct {
 	monitorManager *monitor.Manager
 	repo           model.Repository
 	msgCache       MessageCache
-	reportGen      *report.Generator
 	ranker         *ranking.Ranker
 	flagSeen       map[string]struct{}
 	flagSeenMu     sync.Mutex
 	settingsMu     sync.Mutex
 	settings       map[string]monitor.Settings
-	goals          goalState
 	attachments    *MonitorAttachmentStore
 	pixQueue       *PixQueueService
 	forecast       *forecast.Counter
@@ -76,14 +73,10 @@ func NewAppController(
 		monitor:        mon,
 		monitorManager: monitor.NewManager(repo, maxMonitorsFromEnv()),
 		repo:           repo,
-		reportGen:      report.New(repo),
 		ranker:         ranking.New(ranking.DefaultWeights),
 		flagSeen:       make(map[string]struct{}),
 		settings:       make(map[string]monitor.Settings),
-		goals: goalState{
-			lastUnits: make(map[int64]int),
-		},
-		attachments: NewMonitorAttachmentStore(),
+		attachments:    NewMonitorAttachmentStore(),
 	}
 }
 
@@ -753,15 +746,6 @@ func (c *AppController) GetLiveRanking(orgID, liveName, mode string) (model.Live
 	return out, nil
 }
 
-// GenerateReport produces the deterministic post-live report of one of the
-// organization's lives.
-func (c *AppController) GenerateReport(ctx context.Context, orgID, liveName string) (model.LiveReport, error) {
-	if c.reportGen == nil {
-		return model.LiveReport{}, fmt.Errorf("report generator unavailable")
-	}
-	return c.reportGen.Generate(ctx, orgID, liveName)
-}
-
 // GetUserProfile returns the historical profile of a participant within the
 // organization's lives.
 func (c *AppController) GetUserProfile(orgID, uniqueID string) (model.UserProfile, error) {
@@ -872,7 +856,6 @@ func (c *AppController) HandleGiftEvent(data monitor.EventData) {
 	if _, err := c.repo.AddGift(ref, uniqueID, nickname, giftName, repeatCount, giftType); err != nil {
 		log.Printf("[Controller] Error storing gift: %v", err)
 	}
-	c.checkGoalProgress(ref)
 }
 
 // HandleChatMessageEvent processes a chat message event and stores it.

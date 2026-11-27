@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
 )
 
@@ -35,46 +34,6 @@ func newManagedTestController(t *testing.T) *AppController {
 		t.Fatalf("start managed live: %v", err)
 	}
 	return c
-}
-
-func TestManagedLiveGoalLifecycle(t *testing.T) {
-	for _, status := range []string{model.GoalStatusCancelled, model.GoalStatusCompleted} {
-		t.Run(status, func(t *testing.T) {
-			c := newManagedTestController(t)
-			goal, err := c.CreateGoal(testOrgID, "", "Managed goal", "", 100, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if goal.LiveName != "managed-live" {
-				t.Fatalf("goal stored for %q", goal.LiveName)
-			}
-			gift := giftData("viewer", 5)
-			gift["liveName"] = "managed-live"
-			c.HandleGiftEvent(gift)
-			state, err := c.GetGoalsState(testOrgID, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if state.LiveName != "managed-live" || len(state.Actives) != 1 || state.Actives[0].Units != 5 {
-				t.Fatalf("unexpected managed goal state: %+v", state)
-			}
-			if status == model.GoalStatusCancelled {
-				err = c.CancelGoal(testOrgID, "", goal.ID)
-			} else {
-				err = c.CompleteGoal(testOrgID, "", goal.ID)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			state, err = c.GetGoalsState(testOrgID, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(state.Actives) != 0 || len(state.History) != 1 || state.History[0].Status != status {
-				t.Fatalf("unexpected goal history: %+v", state)
-			}
-		})
-	}
 }
 
 func TestManagedLivePinnedComments(t *testing.T) {

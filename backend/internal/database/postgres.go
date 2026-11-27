@@ -130,17 +130,7 @@ func (db *DB) migratePostgres() error {
 			is_priority BOOLEAN NOT NULL DEFAULT FALSE,
 			priority_at TIMESTAMPTZ
 		)`,
-		`CREATE TABLE IF NOT EXISTS gift_goals (
-			id BIGSERIAL PRIMARY KEY,
-			live_name TEXT NOT NULL,
-			title TEXT NOT NULL,
-			gift_name TEXT NOT NULL DEFAULT '',
-			target_units INTEGER NOT NULL,
-			status TEXT NOT NULL,
-			milestones TEXT DEFAULT '[]',
-			created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-			completed_at TIMESTAMPTZ
-		)`,
+		`DROP TABLE IF EXISTS gift_goals`,
 		`CREATE TABLE IF NOT EXISTS pinned_comments (
 			id BIGSERIAL PRIMARY KEY,
 			live_name TEXT NOT NULL,
@@ -291,7 +281,6 @@ func (db *DB) migratePostgres() error {
 		`ALTER TABLE pinned_comments      ADD COLUMN IF NOT EXISTS live_id TEXT`,
 		`ALTER TABLE anomaly_logs         ADD COLUMN IF NOT EXISTS live_id TEXT`,
 		`ALTER TABLE target_gift_history  ADD COLUMN IF NOT EXISTS live_id TEXT`,
-		`ALTER TABLE gift_goals           ADD COLUMN IF NOT EXISTS live_id TEXT`,
 		`ALTER TABLE room_like_totals     ADD COLUMN IF NOT EXISTS live_id TEXT`,
 		// Fila de presentes alvos: prioridade ("fura fila") + momento da
 		// promoção. Idempotente; espelha migração de prioridade.
@@ -309,7 +298,6 @@ func (db *DB) migratePostgres() error {
 		`ALTER TABLE room_like_totals     ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE user_messages        ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE target_gift_history  ENABLE ROW LEVEL SECURITY`,
-		`ALTER TABLE gift_goals           ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE pinned_comments      ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE settings             ENABLE ROW LEVEL SECURITY`,
 		// Fila PIX: RLS default deny (sem políticas de cliente), espelhando
@@ -553,7 +541,6 @@ var liveIDColumns = []liveSource{
 	{"pinned_comments", "(timestamp AT TIME ZONE 'UTC')::date", "timestamp"},
 	{"anomaly_logs", "day", "timestamp"},
 	{"target_gift_history", "(received_at AT TIME ZONE 'UTC')::date", "received_at"},
-	{"gift_goals", "(COALESCE(created_at, CURRENT_TIMESTAMP) AT TIME ZONE 'UTC')::date", "COALESCE(created_at, CURRENT_TIMESTAMP)"},
 	{"room_like_totals", "(COALESCE(updated_at, CURRENT_TIMESTAMP) AT TIME ZONE 'UTC')::date", "COALESCE(updated_at, CURRENT_TIMESTAMP)"},
 	// Tabelas da previsão: live_id já nasce NOT NULL. dayExpr/tsExpr não são
 	// usados porque legacyLiveBackfill as exclui do backfill.

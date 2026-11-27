@@ -169,35 +169,6 @@ func (db *DB) GetUserMessages(orgID, uniqueID string) ([]model.UserMessage, erro
 	return out, rows.Err()
 }
 
-// GetAllUserMessages returns all user messages of an organization grouped by user.
-func (db *DB) GetAllUserMessages(orgID string) (map[string][]model.UserMessage, error) {
-	orgID, err := requireOrg(orgID)
-	if err != nil {
-		return nil, err
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
-	rows, err := db.query(
-		"SELECT id, live_name, uniqueId, username, message, timestamp FROM user_messages WHERE "+orgSessions+" ORDER BY uniqueId, timestamp DESC",
-		orgID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("query all user messages: %w", err)
-	}
-	defer closeRows(rows)
-
-	result := make(map[string][]model.UserMessage)
-	for rows.Next() {
-		um, err := scanUserMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		result[um.UniqueID] = append(result[um.UniqueID], um)
-	}
-	return result, rows.Err()
-}
-
 // GetSessionUserMessages returns the user messages stored for one session, in
 // chronological order. Used to restore the chat buffer on reconnect.
 func (db *DB) GetSessionUserMessages(liveID string) ([]model.UserMessage, error) {

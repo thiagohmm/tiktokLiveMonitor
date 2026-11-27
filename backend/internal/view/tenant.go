@@ -188,7 +188,7 @@ func operatorReadPath(method, path string) bool {
 		return true
 	}
 	switch path {
-	case "/events", "/api/state", "/api/lives", "/api/settings", "/api/history", "/api/gifts", "/api/available-gifts", "/api/target-gift-history", "/api/pinned-comments", "/api/ranking", "/api/report", "/api/profile", "/api/goals", "/api/pix/tickets", "/api/pix/values", "/api/pix/whatsapp/status", "/api/org/allowed-lives":
+	case "/events", "/api/state", "/api/lives", "/api/settings", "/api/history", "/api/gifts", "/api/available-gifts", "/api/target-gift-history", "/api/pinned-comments", "/api/ranking", "/api/profile", "/api/pix/tickets", "/api/pix/values", "/api/pix/whatsapp/status", "/api/org/allowed-lives":
 		return true
 	}
 	return false

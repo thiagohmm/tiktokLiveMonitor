@@ -68,7 +68,7 @@ func TestLocalLoginCookieAndCSRF(t *testing.T) {
 
 func TestOperatorCannotMutateAnyOperationalRoute(t *testing.T) {
 	f := setupTenantFixture(t)
-	for _, target := range []string{"/api/connect", "/api/disconnect", "/api/settings", "/api/goals", "/api/target-gift-history/answer", "/api/target-gift-history/priority", "/api/pix/tickets/1/messages", "/api/pix/tickets/1/claim", "/api/pix/tickets/1/answer", "/api/pix/values", "/api/monitoring/attach", "/api/monitoring/beacon-disconnect", "/api/org/invitations"} {
+	for _, target := range []string{"/api/connect", "/api/disconnect", "/api/settings", "/api/target-gift-history/answer", "/api/target-gift-history/priority", "/api/pix/tickets/1/messages", "/api/pix/tickets/1/claim", "/api/pix/tickets/1/answer", "/api/pix/values", "/api/monitoring/attach", "/api/monitoring/beacon-disconnect", "/api/org/invitations"} {
 		t.Run(target, func(t *testing.T) {
 			called := false
 			rec := f.do(t, func(w http.ResponseWriter, r *http.Request) { called = true }, f.operatorA, http.MethodPost, target, `{}`)

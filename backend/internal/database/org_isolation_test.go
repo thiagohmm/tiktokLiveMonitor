@@ -155,8 +155,6 @@ func TestOrgIsolationReads(t *testing.T) {
 		must("GetUserMessages", len(msgs), err)
 		recent, err := db.GetUserMessagesRecent(orgID, "user1", 10)
 		must("GetUserMessagesRecent", len(recent), err)
-		all, err := db.GetAllUserMessages(orgID)
-		must("GetAllUserMessages", len(all), err)
 		distinct, err := db.TotalDistinctUsers(orgID)
 		must("TotalDistinctUsers", distinct, err)
 		history, err := db.GetRecentTargetGiftHistory(orgID, "live", 10)
@@ -176,12 +174,6 @@ func TestOrgIsolationReads(t *testing.T) {
 		must("LiveStatsByUser", len(stats), err)
 		lives, err := db.RecentLivesForUser(orgID, "user1", 10)
 		must("RecentLivesForUser", len(lives), err)
-		first, err := db.LiveFirstSeen(orgID, "live")
-		n := 0
-		if first != "" {
-			n = 1
-		}
-		must("LiveFirstSeen", n, err)
 		return out
 	}
 
@@ -548,8 +540,7 @@ func TestOrgRequired(t *testing.T) {
 			_, err := db.GetUserMessagesRecent(o, "u", 10)
 			return err
 		},
-		"GetAllUserMessages": func(o string) error { _, err := db.GetAllUserMessages(o); return err },
-		"GetRecentGifts":     func(o string) error { _, err := db.GetRecentGifts(o, "live", 10); return err },
+		"GetRecentGifts": func(o string) error { _, err := db.GetRecentGifts(o, "live", 10); return err },
 		"GetGiftsByUser":     func(o string) error { _, err := db.GetGiftsByUser(o, "u"); return err },
 		"GetGiftSummary":     func(o string) error { _, err := db.GetGiftSummary(o); return err },
 		"ClearGifts":         func(o string) error { _, err := db.ClearGifts(o); return err },
@@ -572,7 +563,6 @@ func TestOrgRequired(t *testing.T) {
 		"GetUserShareCount":  func(o string) error { _, err := db.GetUserShareCount(o, "u"); return err },
 		"GetUserLikeTotal":   func(o string) error { _, err := db.GetUserLikeTotal(o, "u"); return err },
 		"LikeTotals":         func(o string) error { _, _, err := db.LikeTotals(o, "live"); return err },
-		"LiveFirstSeen":      func(o string) error { _, err := db.LiveFirstSeen(o, "live"); return err },
 		"LiveStatsByUser":    func(o string) error { _, err := db.LiveStatsByUser(o, "live"); return err },
 		"RecentLivesForUser": func(o string) error { _, err := db.RecentLivesForUser(o, "u", 10); return err },
 		"TotalDistinctUsers": func(o string) error { _, err := db.TotalDistinctUsers(o); return err },

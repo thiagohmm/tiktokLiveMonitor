@@ -41,9 +41,6 @@ func seedLegacySession(t *testing.T, db *DB, liveName string, day time.Time) mod
 	if _, err := db.AddPinnedComment(ref, "fan", "Fan", "fixado", "pin-"+s.ID, nil, day); err != nil {
 		t.Fatalf("add pinned: %v", err)
 	}
-	if _, err := db.AddGiftGoal(model.GiftGoal{LiveID: ref.ID, LiveName: ref.Name, Title: "Meta", TargetUnits: 10}); err != nil {
-		t.Fatalf("add goal: %v", err)
-	}
 	return ref
 }
 
@@ -147,10 +144,6 @@ func TestAssignLegacyLivesByNameMovesSessionsAndEvents(t *testing.T) {
 		}
 		if s.OrgID != orgA || s.EndedAt == "" {
 			t.Fatalf("moved session must belong to org A and be closed, got %+v", s)
-		}
-		goals, err := db.GetGiftGoals(model.LiveRef{ID: ref.ID, Name: ref.Name, OrgID: orgA})
-		if err != nil || len(goals) != 1 {
-			t.Fatalf("goal must follow its session, got %d err=%v", len(goals), err)
 		}
 	}
 	// A new session of the same streamer in org A starts fresh (the moved,

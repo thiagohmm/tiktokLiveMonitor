@@ -208,33 +208,6 @@ func TestGetUserMessagesEmpty(t *testing.T) {
 	}
 }
 
-func TestGetAllUserMessages(t *testing.T) {
-	db := openTestDB(t)
-
-	err := db.AddUserMessageDedup(testRef(t, db, "live1"), "user1", "User One", "msg1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	err = db.AddUserMessageDedup(testRef(t, db, "live1"), "user2", "User Two", "msg2")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	all, err := db.GetAllUserMessages(testOrg)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(all) != 2 {
-		t.Fatalf("expected 2 users, got %d", len(all))
-	}
-	if len(all["user1"]) != 1 {
-		t.Fatalf("expected 1 msg for user1, got %d", len(all["user1"]))
-	}
-	if len(all["user2"]) != 1 {
-		t.Fatalf("expected 1 msg for user2, got %d", len(all["user2"]))
-	}
-}
-
 func TestLogAnomaly(t *testing.T) {
 	db := openTestDB(t)
 
@@ -559,21 +532,15 @@ func TestDeleteLiveSessionOnlyDeletesThatSession(t *testing.T) {
 		if err := db.UpsertRoomLikeTotal(ref, 100); err != nil {
 			t.Fatalf("upsert room total %s: %v", s.id, err)
 		}
-		if _, err := db.AddGiftGoal(model.GiftGoal{
-			LiveID: s.id, LiveName: s.name, Title: "meta",
-			TargetUnits: 10, Status: model.GoalStatusActive,
-		}); err != nil {
-			t.Fatalf("add goal %s: %v", s.id, err)
-		}
 	}
 
-	// 7 rows of the session + the session row itself.
+	// 6 rows of the session + the session row itself.
 	deleted, err := db.DeleteLiveSession("sess-a")
 	if err != nil {
 		t.Fatalf("delete session: %v", err)
 	}
-	if deleted != 8 {
-		t.Fatalf("expected 8 deleted rows, got %d", deleted)
+	if deleted != 7 {
+		t.Fatalf("expected 7 deleted rows, got %d", deleted)
 	}
 
 	checks := []struct {
@@ -588,7 +555,6 @@ func TestDeleteLiveSessionOnlyDeletesThatSession(t *testing.T) {
 		{"SELECT COUNT(*) FROM shares WHERE live_id = ?", "sess-b", 1},
 		{"SELECT COUNT(*) FROM likes WHERE live_id = ?", "sess-b", 1},
 		{"SELECT COUNT(*) FROM room_like_totals WHERE live_id = ?", "sess-b", 1},
-		{"SELECT COUNT(*) FROM gift_goals WHERE live_id = ?", "sess-b", 1},
 		{"SELECT COUNT(*) FROM live_sessions WHERE id = ?", "sess-a", 0},
 		// Same streamer, same day: untouched.
 		{"SELECT COUNT(*) FROM gifts WHERE live_id = ?", "sess-c", 1},
@@ -1224,11 +1190,6 @@ func TestListLives(t *testing.T) {
 				"INSERT INTO likes (live_id, live_name, uniqueId, nickname, like_count, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
 				liveID, liveName, "u1", "User", 1, ts,
 			)
-		case "gift_goals":
-			err = db.ExecSQL(
-				"INSERT INTO gift_goals (live_id, live_name, title, target_units, status) VALUES (?, ?, ?, ?, ?)",
-				liveID, liveName, "meta", 10, "active",
-			)
 		}
 		if err != nil {
 			t.Fatalf("seed %s: %v", table, err)
@@ -1240,9 +1201,7 @@ func TestListLives(t *testing.T) {
 	seedEvent("a1", "liveA", "gifts", "2026-08-20 21:30:00")
 	seedEvent("a2", "liveA", "gifts", "2026-08-24 20:00:00")
 	seedEvent("b1", "liveB", "gifts", "2026-08-24 18:00:00")
-	// Likes count as events; goals do not.
 	seedEvent("a2", "liveA", "likes", "2026-08-24 20:10:00")
-	seedEvent("a2", "liveA", "gift_goals", "2026-08-24 20:20:00")
 
 	lives, err := db.ListLives(testOrg, 10)
 	if err != nil {
@@ -1340,150 +1299,6 @@ func TestDeleteLiveSessionEmptyID(t *testing.T) {
 	db := openTestDB(t)
 	if _, err := db.DeleteLiveSession("   "); err == nil {
 		t.Fatal("expected error for empty session id")
-	}
-}
-
-func TestGiftGoalCRUD(t *testing.T) {
-	db := openTestDB(t)
-
-	id, err := db.AddGiftGoal(model.GiftGoal{
-		LiveID:      testRef(t, db, "live1").ID,
-		LiveName:    "live1",
-		Title:       "Meta da noite",
-		TargetUnits: 500,
-		Status:      model.GoalStatusActive,
-		Milestones: []model.GoalMilestone{
-			{AtUnits: 100, Reward: "música especial"},
-			{AtUnits: 300, Reward: "dedicatória"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("add goal: %v", err)
-	}
-	if id <= 0 {
-		t.Fatalf("expected positive id, got %d", id)
-	}
-
-	goals, err := db.GetGiftGoals(testRef(t, db, "live1"))
-	if err != nil {
-		t.Fatalf("get goals: %v", err)
-	}
-	if len(goals) != 1 {
-		t.Fatalf("expected 1 goal, got %d", len(goals))
-	}
-	g := goals[0]
-	if g.Title != "Meta da noite" || g.TargetUnits != 500 || g.Status != model.GoalStatusActive {
-		t.Fatalf("unexpected goal fields: %+v", g)
-	}
-	if len(g.Milestones) != 2 || g.Milestones[0].Reward != "música especial" {
-		t.Fatalf("unexpected milestones: %+v", g.Milestones)
-	}
-	if g.CreatedAt == "" {
-		t.Fatal("expected created_at to be populated")
-	}
-
-	// Other live must not see the goal.
-	other, err := db.GetGiftGoals(testRef(t, db, "live2"))
-	if err != nil {
-		t.Fatalf("get other live: %v", err)
-	}
-	if len(other) != 0 {
-		t.Fatalf("expected 0 goals for live2, got %d", len(other))
-	}
-
-	// Save updates status/milestones.
-	g.Status = model.GoalStatusCompleted
-	g.Milestones[0].Unlocked = true
-	at := time.Now().UTC().Format(time.RFC3339)
-	g.Milestones[0].UnlockedAt = &at
-	if err := db.SaveGiftGoal(g); err != nil {
-		t.Fatalf("save goal: %v", err)
-	}
-	goals, err = db.GetGiftGoals(testRef(t, db, "live1"))
-	if err != nil {
-		t.Fatalf("get goals after save: %v", err)
-	}
-	if goals[0].Status != model.GoalStatusCompleted {
-		t.Fatalf("expected completed, got %q", goals[0].Status)
-	}
-	if !goals[0].Milestones[0].Unlocked || goals[0].Milestones[0].UnlockedAt == nil {
-		t.Fatalf("expected unlocked milestone, got %+v", goals[0].Milestones[0])
-	}
-	if goals[0].Milestones[1].Unlocked {
-		t.Fatal("second milestone should remain locked")
-	}
-
-	if err := db.SaveGiftGoal(model.GiftGoal{ID: 0}); err == nil {
-		t.Fatal("expected error saving goal without id")
-	}
-
-}
-
-func TestGiftGoalValidation(t *testing.T) {
-	db := openTestDB(t)
-	cases := []struct {
-		name string
-		g    model.GiftGoal
-	}{
-		{"empty title", model.GiftGoal{LiveID: "s1", LiveName: "live1", Title: " ", TargetUnits: 10}},
-		{"zero target", model.GiftGoal{LiveID: "s1", LiveName: "live1", Title: "meta", TargetUnits: 0}},
-		{"empty live", model.GiftGoal{LiveID: "s1", LiveName: "", Title: "meta", TargetUnits: 10}},
-		{"empty live id", model.GiftGoal{LiveName: "live1", Title: "meta", TargetUnits: 10}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := db.AddGiftGoal(tc.g); err == nil {
-				t.Fatal("expected validation error")
-			}
-		})
-	}
-}
-
-func TestGetGiftUnits(t *testing.T) {
-	db := openTestDB(t)
-
-	units, count, err := db.GetGiftUnits(testRef(t, db, "live1"), "")
-	if err != nil {
-		t.Fatalf("empty live: %v", err)
-	}
-	if units != 0 || count != 0 {
-		t.Fatalf("expected 0/0, got %d/%d", units, count)
-	}
-
-	if _, err := db.AddGift(testRef(t, db, "live1"), "u1", "User One", "Rosa", 5, 0); err != nil {
-		t.Fatalf("add gift: %v", err)
-	}
-	if _, err := db.AddGift(testRef(t, db, "live1"), "u2", "User Two", "Dino", 12, 0); err != nil {
-		t.Fatalf("add gift: %v", err)
-	}
-	if _, err := db.AddGift(testRef(t, db, "live2"), "u3", "User Three", "Rosa", 99, 0); err != nil {
-		t.Fatalf("add gift other live: %v", err)
-	}
-
-	units, count, err = db.GetGiftUnits(testRef(t, db, "live1"), "")
-	if err != nil {
-		t.Fatalf("get units: %v", err)
-	}
-	if units != 17 || count != 2 {
-		t.Fatalf("expected 17 units / 2 events, got %d / %d", units, count)
-	}
-
-	// Filtering by gift name counts only that gift.
-	units, count, err = db.GetGiftUnits(testRef(t, db, "live1"), "Rosa")
-	if err != nil {
-		t.Fatalf("get units (Rosa): %v", err)
-	}
-	if units != 5 || count != 1 {
-		t.Fatalf("expected 5 units / 1 event for Rosa, got %d / %d", units, count)
-	}
-
-	// Unknown gift name returns zero.
-	units, count, err = db.GetGiftUnits(testRef(t, db, "live1"), "Rocket")
-	if err != nil {
-		t.Fatalf("get units (Rocket): %v", err)
-	}
-	if units != 0 || count != 0 {
-		t.Fatalf("expected 0/0 for Rocket, got %d / %d", units, count)
 	}
 }
 
