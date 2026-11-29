@@ -42,7 +42,7 @@ respondem `409` quando a organização não tem live conectada.
 | Rota | Método | Efeito |
 | --- | --- | --- |
 | `/api/enquete` | GET | Snapshot: `{active, live, question, options[], total, winner, tied}` |
-| `/api/enquete/start` | POST | Abre a votação. Body `{question, words: ["sim","não"]}` |
+| `/api/enquete/start` | POST | Abre a votação. Body `{question, words: ["sim","não"], durationSec?: 60}` (`0` = sem limite; ou `10..3600` segundos para encerramento automático) |
 | `/api/enquete/stop` | POST | Encerra a votação mantendo os votos (apura vencedora) |
 | `/api/enquete/reset` | POST | Limpa palavras, votos e resultado |
 

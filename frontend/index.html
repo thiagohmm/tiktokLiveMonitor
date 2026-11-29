@@ -1961,10 +1961,144 @@
         .pix-hidden {
             display: none;
         }
+        .alerts-wrap {
+            position: relative;
+            display: inline-flex;
+        }
+        #alertsBtn.alerts-active {
+            border: 1px solid rgba(37, 244, 238, 0.55);
+            box-shadow: 0 0 0 2px rgba(37, 244, 238, 0.16);
+            color: var(--cyan);
+        }
+        .alerts-popover {
+            position: absolute;
+            top: calc(100% + 8px);
+            right: 0;
+            width: 290px;
+            z-index: 80;
+            background: var(--card-solid);
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            padding: 14px;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 0.85em;
+        }
+        .alerts-popover[hidden] {
+            display: none !important;
+        }
+        .alerts-popover-title {
+            font-weight: 700;
+            font-size: 0.92em;
+            color: var(--cyan);
+            margin-bottom: 2px;
+        }
+        .alerts-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            color: var(--text);
+        }
+        .alerts-row select {
+            max-width: 155px;
+        }
+        .alerts-volume-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: 1;
+        }
+        .alerts-volume-wrap input[type="range"] {
+            flex: 1;
+            accent-color: var(--cyan);
+        }
+        /* Pergunta correlacionada pelo Random Forest acoplada na Fila de Presentes-Alvos */
+        .corr-inline-box {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            background: rgba(37, 244, 238, 0.07);
+            border: 1px solid rgba(37, 244, 238, 0.24);
+            font-size: 0.86em;
+            line-height: 1.35;
+        }
+        .corr-inline-box.confirmed {
+            background: rgba(34, 197, 94, 0.10);
+            border-color: rgba(34, 197, 94, 0.40);
+        }
+        .corr-inline-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-bottom: 4px;
+        }
+        .corr-inline-score {
+            font-size: 0.76em;
+            font-weight: 700;
+            color: var(--cyan);
+            letter-spacing: 0.02em;
+        }
+        .corr-inline-box.confirmed .corr-inline-score {
+            color: var(--green);
+        }
+        .corr-inline-question {
+            color: var(--text);
+            font-weight: 500;
+            word-break: break-word;
+        }
+        .corr-feedback-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .corr-fb-btn {
+            padding: 2px 7px;
+            font-size: 0.78em;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text);
+            box-shadow: none;
+            font-weight: 700;
+        }
+        .corr-fb-btn:hover {
+            background: rgba(37, 244, 238, 0.22);
+        }
+        .corr-fb-btn.reject:hover {
+            background: rgba(220, 38, 38, 0.28);
+        }
+        .corr-alt-list {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px dashed var(--border-strong);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .corr-alt-list[hidden] {
+            display: none !important;
+        }
+        .corr-alt-btn {
+            text-align: left;
+            padding: 5px 8px;
+            font-size: 0.82em;
+            font-weight: 500;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text);
+            box-shadow: none;
+        }
+        .corr-alt-btn:hover {
+            background: rgba(37, 244, 238, 0.16);
+        }
     </style>
 <style>
-.read-only #pixComposer,.read-only #pixValueRows button,.read-only .chip-tag-btn,.read-only .owner-control,.read-only #connectBtn,.read-only #disconnectBtn,.read-only #addTargetGiftBtn,.read-only #clearHistoryBtn,.read-only .action-btn,.read-only .priority-toggle,.read-only .target-gift-tag-btn,.read-only .target-gift-remove-btn,.read-only #pixClaimBtn,.read-only #pixAnswerBtn,.read-only #pixSaveValuesBtn,.read-only #pixAddValueBtn,.read-only #pixConnectBtn,.read-only #pixDisconnectBtn {display:none!important}
-.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #username,.read-only #targetGiftSelect,.read-only #pixValuesForm input {pointer-events:none;opacity:.6}
+.read-only #pixComposer,.read-only #pixValueRows button,.read-only .chip-tag-btn,.read-only .owner-control,.read-only #connectBtn,.read-only #disconnectBtn,.read-only #addTargetGiftBtn,.read-only #clearHistoryBtn,.read-only .action-btn,.read-only .priority-toggle,.read-only .target-gift-tag-btn,.read-only .target-gift-remove-btn,.read-only #pixClaimBtn,.read-only #pixAnswerBtn,.read-only #pixSaveValuesBtn,.read-only #pixAddValueBtn,.read-only #pixConnectBtn,.read-only #pixDisconnectBtn,.read-only #enqueteToggleBtn,.read-only #enqueteResetBtn,.read-only #enqueteAddWordBtn,.read-only #sorteioSaveKeywordBtn,.read-only #sorteioToggleBtn,.read-only #sorteioAddBtn,.read-only #sorteioDrawBtn,.read-only #sorteioResetBtn,.read-only .sorteio-remove-btn,.read-only .corr-feedback-bar,.read-only .corr-alt-list {display:none!important}
+.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #username,.read-only #targetGiftSelect,.read-only #availableGiftSelect,.read-only #targetGiftQuantity,.read-only #targetGiftTag,.read-only #pixValuesForm input,.read-only #enqueteQuestionInput,.read-only #enqueteWordInput,.read-only #enqueteDurationSelect,.read-only #sorteioKeywordInput,.read-only #sorteioAudienceSelect,.read-only #sorteioDiamondsInput,.read-only #sorteioAddInput,.read-only #sorteioWinnersInput,.read-only .ss-wrap:not(:has(#alertsTargetScopeSelect)) {pointer-events:none;opacity:.6}
 </style>
 </head>
 <body>
@@ -1982,6 +2116,48 @@
                 <button id="connectBtn" type="button">Conectar</button>
                 <button id="disconnectBtn" class="secondary-btn" style="display: none;" type="button">Desconectar</button>
                 <button id="listenBtn" class="secondary-btn" type="button">Escuta</button>
+                <div class="alerts-wrap">
+                    <button id="alertsBtn" class="secondary-btn" type="button" aria-expanded="false" aria-controls="alertsPopover" title="Configurar alertas sonoros e voz (TTS)">🔔 Alertas</button>
+                    <div id="alertsPopover" class="alerts-popover" role="dialog" aria-label="Alertas sonoros e voz" hidden>
+                        <div class="alerts-popover-title">Alertas Sonoros e Voz (TTS)</div>
+                        <label class="alerts-row">
+                            <span>Ativar sons</span>
+                            <input type="checkbox" id="alertsSoundChk">
+                        </label>
+                        <label class="alerts-row">
+                            <span>Ler em voz alta (pt-BR)</span>
+                            <input type="checkbox" id="alertsTtsChk">
+                        </label>
+                        <div class="alerts-row">
+                            <span>Volume</span>
+                            <div class="alerts-volume-wrap">
+                                <input type="range" id="alertsVolumeRange" min="0" max="100" step="5" value="80">
+                                <span id="alertsVolumeLabel">80%</span>
+                            </div>
+                        </div>
+                        <label class="alerts-row" for="alertsTargetScopeSelect">
+                            <span>Presentes-Alvo</span>
+                            <select id="alertsTargetScopeSelect" class="setup-select small">
+                                <option value="priority">Só Fura Fila</option>
+                                <option value="all">Todos</option>
+                                <option value="off">Desligado</option>
+                            </select>
+                        </label>
+                        <label class="alerts-row">
+                            <span>Narrar pergunta (alta conf.)</span>
+                            <input type="checkbox" id="alertsReadQuestionChk">
+                        </label>
+                        <label class="alerts-row">
+                            <span>Novos atendimentos PIX</span>
+                            <input type="checkbox" id="alertsPixChk" checked>
+                        </label>
+                        <label class="alerts-row">
+                            <span>Resultado da Enquete</span>
+                            <input type="checkbox" id="alertsEnqueteChk" checked>
+                        </label>
+                        <button id="alertsTestBtn" class="small-btn secondary-btn" type="button">🔊 Testar som e voz</button>
+                    </div>
+                </div>
                 <div id="authUserBar" class="auth-user-bar" style="display: none;">
                     <span id="authUserEmail" class="auth-user-email"></span>
                     <button id="adminPageBtn" class="small-btn" style="display: none;" type="button">Administração</button>
@@ -2162,6 +2338,7 @@
         <div class="section-title">
             <div class="section-title-label">
                 <h3>Correlações de Presentes Alvos e Alertas</h3>
+                <span id="correlationModelBadge" class="queue-tag-badge" title="Aprendizado permanente da organização (Random Forest)">🌲 Modelo base ativo</span>
             </div>
         </div>
         <div class="table-container">
@@ -2214,8 +2391,21 @@
                     <input type="text" id="sorteioKeywordInput" maxlength="40" placeholder="Ex.: participar"
                         title="Quem comentar esta palavra durante a coleta entra no sorteio (ignora acentos e caixa)">
                 </label>
+                <label class="expiration-control" for="sorteioAudienceSelect">
+                    Elegibilidade
+                    <select id="sorteioAudienceSelect" class="setup-select small" title="Filtra quem entra automaticamente pelo chat">
+                        <option value="all">Todos</option>
+                        <option value="followers">Só Seguidores</option>
+                        <option value="gifters">Só Doadores 🎁</option>
+                    </select>
+                </label>
+                <label class="expiration-control" for="sorteioDiamondsInput">
+                    +1 chance / 💎
+                    <input type="number" id="sorteioDiamondsInput" min="0" max="100000" step="1" value="0"
+                        title="Concede +1 bilhete extra a cada N diamantes enviados na live (0 = 1 chance igual para todos)">
+                </label>
                 <button id="sorteioSaveKeywordBtn" class="small-btn" type="button"
-                    title="Salva a palavra-chave nas configurações da organização">Salvar</button>
+                    title="Salva palavra-chave, elegibilidade e regra de bilhetes nas configurações da organização">Salvar</button>
                 <button id="sorteioToggleBtn" class="small-btn mode-btn" type="button"
                     title="Liga/desliga a coleta automática de participantes pelo chat">Iniciar coleta</button>
             </div>
@@ -2254,8 +2444,17 @@
         <div class="section-title">
             <div class="section-title-label">
                 <h3>🗳️ Enquete <span id="enqueteLiveLabel" class="sorteio-live-label"></span></h3>
+                <span id="enqueteTimerBadge" class="queue-head-chip" hidden></span>
             </div>
             <div class="section-title-actions sorteio-actions">
+                <select id="enqueteDurationSelect" class="setup-select small" title="Prazo opcional para encerrar a votação automaticamente">
+                    <option value="0">Sem tempo</option>
+                    <option value="30">30s</option>
+                    <option value="60">1 min</option>
+                    <option value="120">2 min</option>
+                    <option value="180">3 min</option>
+                    <option value="300">5 min</option>
+                </select>
                 <button id="enqueteToggleBtn" class="small-btn mode-btn" type="button"
                     title="Liga/desliga a coleta de votos nos comentários do chat">Iniciar enquete</button>
                 <button id="enqueteResetBtn" class="small-btn" type="button"
@@ -2353,7 +2552,8 @@
 
     <script src="/config.js?v=20260927-1"></script>
     <script src="/auth.js?v=20260927-1"></script>
-    <script src="/renderer.js?v=20261126-1"></script>
-    <script src="/pix.js?v=20260927-2"></script>
+    <script src="/alerts.js?v=20261128-1"></script>
+    <script src="/renderer.js?v=20261128-1"></script>
+    <script src="/pix.js?v=20261128-1"></script>
 </body>
 </html>

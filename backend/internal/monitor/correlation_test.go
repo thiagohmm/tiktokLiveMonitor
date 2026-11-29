@@ -53,7 +53,7 @@ func TestChooseQuestionHeuristicNoMatch(t *testing.T) {
 	}
 }
 
-func TestCorrelateGiftWithQuestionEmits(t *testing.T) {
+func TestCorrelateGiftWithQuestionEmitsRandomForestMatch(t *testing.T) {
 	m, _ := New()
 	m.SetSettings(Settings{TargetGifts: []string{"Rosa"}})
 
@@ -86,8 +86,8 @@ func TestCorrelateGiftWithQuestionEmits(t *testing.T) {
 	if got["question"] != "qual sua religiao?" {
 		t.Fatalf("question = %v", got["question"])
 	}
-	if got["method"] != "same-user-question" {
-		t.Fatalf("method = %v", got["method"])
+	if got["method"] != "random-forest" {
+		t.Fatalf("method = %v, want random-forest", got["method"])
 	}
 }
 
@@ -127,8 +127,9 @@ func TestHandleTargetGiftStartsCorrelation(t *testing.T) {
 	}
 }
 
-func TestCorrelateHeuristicFallbackMultipleCandidates(t *testing.T) {
+func TestCorrelateRandomForestMultipleCandidatesAndFeedbackZeroPII(t *testing.T) {
 	m, _ := New()
+	m.SetOrgID("org-rf-1")
 	m.SetSettings(Settings{TargetGifts: []string{"Rosa"}})
 
 	var mu sync.Mutex
@@ -147,25 +148,48 @@ func TestCorrelateHeuristicFallbackMultipleCandidates(t *testing.T) {
 	m.handleBridgeEvent("new-chat-message", EventData{
 		"uniqueId": "alice", "nickname": "Alice", "comment": "qual a sua religiao?",
 	})
+	m.handleBridgeEvent("new-chat-message", EventData{
+		"uniqueId": "alice", "nickname": "Alice", "comment": "mandei a rosa? foi?",
+	})
 	m.correlateGiftWithQuestion(GiftPayload{GiftName: "Rosa", UniqueID: "alice", Nickname: "Alice"})
 
 	mu.Lock()
-	defer mu.Unlock()
-	if got == nil {
+	data := got
+	mu.Unlock()
+	if data == nil {
 		t.Fatal("expected gift-question-correlation event")
 	}
-	if got["question"] != "qual a sua religiao?" {
-		t.Fatalf("question = %v", got["question"])
+	if data["question"] != "qual a sua religiao?" {
+		t.Fatalf("expected substantive question over greeting and meta-chatter, got %v", data["question"])
 	}
-	if got["method"] != "same-user-question-fallback" {
-		t.Fatalf("method = %v, want same-user-question-fallback", got["method"])
+	alts, ok := data["alternatives"].([]CorrelationAlternative)
+	if !ok || len(alts) == 0 {
+		t.Fatalf("expected donor alternatives for 1-click swap, got %#v", data["alternatives"])
 	}
-	if got["confidence"] != "low" {
-		t.Fatalf("confidence = %v, want low", got["confidence"])
+
+	corrID, _ := data["correlationId"].(string)
+	outcome, err := m.BuildFeedbackSamples(corrID, "confirm", 0)
+	if err != nil {
+		t.Fatalf("BuildFeedbackSamples: %v", err)
+	}
+	if len(outcome.Samples) != 3 {
+		t.Fatalf("expected 3 candidate vectors in group, got %d", len(outcome.Samples))
+	}
+	positives := 0
+	for _, s := range outcome.Samples {
+		if s.Label == 1 {
+			positives++
+		}
+		if len(s.Features) != 22 {
+			t.Fatalf("expected 22 features, got %d", len(s.Features))
+		}
+	}
+	if positives != 1 {
+		t.Fatalf("expected exactly 1 positive sample on confirm, got %d", positives)
 	}
 }
 
-func TestCorrelateNoMatchWithoutHeuristic(t *testing.T) {
+func TestCorrelateNoMatchForStrangerNoise(t *testing.T) {
 	m, _ := New()
 	m.SetSettings(Settings{TargetGifts: []string{"Rosa"}})
 
@@ -177,12 +201,12 @@ func TestCorrelateNoMatchWithoutHeuristic(t *testing.T) {
 	})
 
 	m.handleBridgeEvent("new-chat-message", EventData{
-		"uniqueId": "bob", "nickname": "Bob", "comment": "booot",
+		"uniqueId": "bob", "nickname": "Juliana", "comment": "booot",
 	})
-	m.correlateGiftWithQuestion(GiftPayload{GiftName: "Rosa", UniqueID: "alice", Nickname: "Alice"})
+	m.correlateGiftWithQuestion(GiftPayload{GiftName: "Rosa", UniqueID: "alice", Nickname: "Ana"})
 
 	if evicted {
-		t.Fatal("did not expect correlation event")
+		t.Fatal("did not expect correlation event for stranger noise")
 	}
 }
 

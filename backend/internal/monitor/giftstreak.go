@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 )
 
 var (
@@ -28,6 +30,8 @@ func init() {
 type giftStreak struct {
 	data           EventData
 	lastCount      int
+	startedAt      int64
+	finalSeen      bool
 	settledEmitted bool
 	timer          *time.Timer
 }
@@ -50,34 +54,52 @@ func (m *Monitor) handleGiftReceived(data EventData) {
 		count = 1
 	}
 	key := giftStreakKey(data)
+	now := time.Now().UnixMilli()
 
 	m.mu.Lock()
 	st := m.giftStreaks[key]
 	if truthy(data["repeatEnd"]) {
+		var startedAt int64
 		if st != nil {
 			if st.settledEmitted {
 				// Final chegou depois da liquidação por timeout: suprimir
-				// para não gravar o mesmo streak duas vezes. A entrada fica
-				// no mapa até o fim da janela de tolerância, para suprimir
-				// também o "new-gift-user" final atrasado.
+				// para não gravar o mesmo streak duas vezes.
 				m.mu.Unlock()
 				return
 			}
+			startedAt = st.startedAt
+			st.finalSeen = true
 			if st.timer != nil {
 				st.timer.Stop()
+				st.timer = nil
 			}
-			delete(m.giftStreaks, key)
+			// Mantém a entrada brevemente para que o evento imediato "new-gift-user"
+			// emitido pelo bridge logo em seguida ainda recupere startedAt.
+			ref := st
+			time.AfterFunc(5*time.Second, func() {
+				m.mu.Lock()
+				if cur := m.giftStreaks[key]; cur == ref {
+					delete(m.giftStreaks, key)
+				}
+				m.mu.Unlock()
+			})
 		}
 		m.mu.Unlock()
-		m.emit(EventAnyGift, data)
+
+		settled := cloneEventData(data)
+		if startedAt > 0 {
+			settled["streakStartedAt"] = startedAt
+		}
+		m.recordSessionGiftDiamonds(settled, count)
+		m.emit(EventAnyGift, settled)
 		return
 	}
 	if st != nil && st.settledEmitted {
 		m.mu.Unlock()
 		return
 	}
-	if st == nil {
-		st = &giftStreak{}
+	if st == nil || st.finalSeen {
+		st = &giftStreak{startedAt: now}
 		m.giftStreaks[key] = st
 	}
 	if count > st.lastCount {
@@ -97,18 +119,26 @@ func (m *Monitor) handleGiftReceived(data EventData) {
 func (m *Monitor) settleGiftStreak(key string) {
 	m.mu.Lock()
 	st := m.giftStreaks[key]
-	if st == nil || st.settledEmitted {
+	if st == nil || st.settledEmitted || st.finalSeen {
 		m.mu.Unlock()
 		return
 	}
 	st.settledEmitted = true
 	st.timer = nil
-	data := st.data
+	data := cloneEventData(st.data)
 	data["repeatEnd"] = true
 	data["repeatCount"] = st.lastCount
+	if st.startedAt > 0 {
+		data["streakStartedAt"] = st.startedAt
+	}
+	count := st.lastCount
 	m.mu.Unlock()
 
-	log.Printf("[Monitor] Streak de presente liquidado por timeout: user=%v gift=%v count=%v", data["uniqueId"], data["giftName"], data["repeatCount"])
+	if count < 1 {
+		count = 1
+	}
+	log.Printf("[Monitor] Streak de presente liquidado por timeout: gift=%v count=%v", data["giftName"], data["repeatCount"])
+	m.recordSessionGiftDiamonds(data, count)
 	m.emit(EventAnyGift, data)
 	m.handleTargetGift(data)
 
@@ -121,6 +151,46 @@ func (m *Monitor) settleGiftStreak(key string) {
 	})
 }
 
+// recordSessionGiftDiamonds acumula diamantes do doador na sessão atual e
+// recalcula os bilhetes do Sorteio caso o participante já esteja na caixa.
+func (m *Monitor) recordSessionGiftDiamonds(data EventData, repeatCount int) {
+	user := extractFromData(data)
+	uid := normalizeID(user.UniqueID)
+	giftName := asString(data["giftName"])
+	if giftName == "" {
+		giftName = asString(data["name"])
+	}
+	if repeatCount < 1 {
+		repeatCount = 1
+	}
+	diamonds := repeatCount * model.GiftValue(giftName)
+
+	var updatedState EventData
+	m.mu.Lock()
+	m.noteUserFollowerLocked(user)
+	if uid != "" && diamonds > 0 {
+		m.sessionDiamonds[uid] += diamonds
+		if existing, ok := m.sorteioParticipants[uid]; ok && !existing.Manual {
+			existing.Diamonds = m.sessionDiamonds[uid]
+			if user.IsFollower != nil && *user.IsFollower {
+				existing.IsFollower = true
+			}
+			nextTickets := m.computeSorteioTicketsLocked(existing.Diamonds)
+			changed := nextTickets != existing.Tickets
+			existing.Tickets = nextTickets
+			m.sorteioParticipants[uid] = existing
+			if changed {
+				updatedState = m.sorteioStateDataLocked()
+			}
+		}
+	}
+	m.mu.Unlock()
+
+	if updatedState != nil {
+		m.emit(EventSorteioState, updatedState)
+	}
+}
+
 // handleSettledGiftUser processa "new-gift-user" (evento final do bridge).
 // Se o streak já foi liquidado por timeout, o fluxo de presente-alvo já
 // rodou e o evento é suprimido.
@@ -128,10 +198,19 @@ func (m *Monitor) handleSettledGiftUser(data EventData) {
 	key := giftStreakKey(data)
 	m.mu.Lock()
 	st := m.giftStreaks[key]
+	var startedAt int64
+	if st != nil {
+		startedAt = st.startedAt
+	}
 	settled := st != nil && st.settledEmitted
 	m.mu.Unlock()
 	if settled {
 		return
+	}
+	if startedAt > 0 {
+		copied := cloneEventData(data)
+		copied["streakStartedAt"] = startedAt
+		data = copied
 	}
 	m.handleTargetGift(data)
 }

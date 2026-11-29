@@ -10,39 +10,48 @@ import (
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
 )
 
-// Sorteio ao vivo: coleta por palavra-chave + entradas manuais e sorteio de N
-// vencedores. O estado vive no Monitor da live (sem persistência nesta
-// versão); a palavra-chave persiste nas settings da organização. Mutações
-// publicam os mesmos eventos que a coleta emite (sorteio-state/result), no
-// padrão settings-update.
+// Sorteio ao vivo: coleta por palavra-chave + entradas manuais, filtros de
+// audiência, bilhetes extras por diamantes e sorteio de N vencedores.
 
 // sorteioMaxWinners bounds the winners per draw request.
 const sorteioMaxWinners = 50
 
 // sorteioStateView is the GET /api/sorteio payload: state + resolved live +
-// the org keyword used for chat collection.
+// the org raffle settings.
 type sorteioStateView struct {
-	Active       bool                         `json:"active"`
-	Live         string                       `json:"live"`
-	Keyword      string                       `json:"keyword"`
-	Participants []monitor.SorteioParticipant `json:"participants"`
-	Winners      []monitor.SorteioParticipant `json:"winners"`
+	Active            bool                         `json:"active"`
+	Live              string                       `json:"live"`
+	Keyword           string                       `json:"keyword"`
+	Audience          string                       `json:"audience"`
+	DiamondsPerTicket int                          `json:"diamondsPerTicket"`
+	MaxTickets        int                          `json:"maxTickets"`
+	TotalTickets      int                          `json:"totalTickets"`
+	Participants      []monitor.SorteioParticipant `json:"participants"`
+	Winners           []monitor.SorteioParticipant `json:"winners"`
 }
 
 func (s *HTTPServer) sorteioView(orgID string, state monitor.SorteioState, resolved string) sorteioStateView {
-	keyword := s.controller.GetSettings(orgID).SorteioKeyword
+	settings := s.controller.GetSettings(orgID)
 	if state.Participants == nil {
 		state.Participants = []monitor.SorteioParticipant{}
 	}
 	if state.Winners == nil {
 		state.Winners = []monitor.SorteioParticipant{}
 	}
+	maxTickets := settings.SorteioMaxTickets
+	if maxTickets <= 0 {
+		maxTickets = monitor.SorteioDefaultMaxTickets
+	}
 	return sorteioStateView{
-		Active:       state.Active,
-		Live:         resolved,
-		Keyword:      keyword,
-		Participants: state.Participants,
-		Winners:      state.Winners,
+		Active:            state.Active,
+		Live:              resolved,
+		Keyword:           settings.SorteioKeyword,
+		Audience:          monitor.NormalizeSorteioAudience(settings.SorteioAudience),
+		DiamondsPerTicket: settings.SorteioDiamondsPerTicket,
+		MaxTickets:        maxTickets,
+		TotalTickets:      state.TotalTickets,
+		Participants:      state.Participants,
+		Winners:           state.Winners,
 	}
 }
 
@@ -52,7 +61,8 @@ func writeSorteioError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, controller.ErrSorteioNoLive):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, monitor.ErrSorteioInsufficientPool),
-		errors.Is(err, monitor.ErrSorteioEmptyName):
+		errors.Is(err, monitor.ErrSorteioEmptyName),
+		errors.Is(err, monitor.ErrSorteioInvalidRules):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, monitor.ErrSorteioFull),
 		errors.Is(err, monitor.ErrLiveNotMonitored):
@@ -83,8 +93,8 @@ func (s *HTTPServer) handleSorteioState(w http.ResponseWriter, r *http.Request) 
 }
 
 // handleSorteioStart starts chat keyword collection (POST /api/sorteio/start).
-// The body's keyword is optional: when present it updates the org settings —
-// after the live is validated, so a missing live never persists settings.
+// Optional fields (keyword, audience, diamondsPerTicket, maxTickets) update org
+// settings after the live is validated.
 func (s *HTTPServer) handleSorteioStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -100,24 +110,65 @@ func (s *HTTPServer) handleSorteioStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Keyword string `json:"keyword"`
+		Keyword           *string `json:"keyword"`
+		Audience          *string `json:"audience"`
+		DiamondsPerTicket *int    `json:"diamondsPerTicket"`
+		MaxTickets        *int    `json:"maxTickets"`
 	}
 	if !optionalJSONBody(w, r, &body) {
 		return
 	}
-	if keyword := strings.TrimSpace(body.Keyword); keyword != "" {
-		if runes := len([]rune(keyword)); runes > 40 {
-			writeError(w, http.StatusBadRequest, "A palavra-chave deve ter no máximo 40 caracteres.")
+
+	settings := s.controller.GetSettings(t.OrgID)
+	settingsChanged := false
+
+	if body.Keyword != nil {
+		keyword := strings.TrimSpace(*body.Keyword)
+		if keyword != "" {
+			if runes := len([]rune(keyword)); runes > 40 {
+				writeError(w, http.StatusBadRequest, "A palavra-chave deve ter no máximo 40 caracteres.")
+				return
+			}
+			settings.SorteioKeyword = keyword
+			settingsChanged = true
+		}
+	}
+	if body.Audience != nil {
+		aud := monitor.NormalizeSorteioAudience(*body.Audience)
+		if !monitor.ValidSorteioAudience(aud) {
+			writeSorteioError(w, r, monitor.ErrSorteioInvalidRules)
 			return
 		}
-		settings := s.controller.GetSettings(t.OrgID)
-		settings.SorteioKeyword = keyword
+		settings.SorteioAudience = aud
+		settingsChanged = true
+	}
+	if body.DiamondsPerTicket != nil {
+		step := *body.DiamondsPerTicket
+		if step < 0 || step > monitor.SorteioMaxDiamondsStep {
+			writeSorteioError(w, r, monitor.ErrSorteioInvalidRules)
+			return
+		}
+		settings.SorteioDiamondsPerTicket = step
+		settingsChanged = true
+	}
+	if body.MaxTickets != nil {
+		capT := *body.MaxTickets
+		if capT < 1 || capT > monitor.SorteioUpperMaxTickets {
+			writeSorteioError(w, r, monitor.ErrSorteioInvalidRules)
+			return
+		}
+		settings.SorteioMaxTickets = capT
+		settingsChanged = true
+	}
+
+	if settingsChanged {
 		if err := s.controller.SetSettings(t.OrgID, settings); err != nil {
 			writeInternalError(w, r, err)
 			return
 		}
 		s.publishSSE(t.OrgID, "settings-update", s.controller.GetSettings(t.OrgID))
 	}
+
 	state, resolved, err := s.controller.StartSorteio(t.OrgID, liveParam)
 	if err != nil {
 		writeSorteioError(w, r, err)

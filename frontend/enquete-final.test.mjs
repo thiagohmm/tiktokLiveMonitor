@@ -7,7 +7,7 @@ const source = readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
 // Bloco da enquete é a última seção do renderer.js; expõe as funções p/ o teste.
 const section = source.slice(source.indexOf("const enqueteToggleBtn = document.getElementById('enqueteToggleBtn');"));
 const script = section
-    + '\nglobalThis.__enquete = { applyEnqueteStateView, handleEnqueteStateEvent, handleEnqueteResultEvent, renderEnquete, renderEnqueteResults };\n';
+    + '\nglobalThis.__enquete = { applyEnqueteStateView, handleEnqueteStateEvent, handleEnqueteResultEvent, renderEnquete, renderEnqueteResults, formatEnqueteCountdown, stopEnqueteCountdown };\n';
 
 // DOM mínimo: o suficiente para o render real da enquete (innerHTML, classes,
 // texto e filhos).
@@ -205,4 +205,11 @@ test('evento SSE enquete-result mantém o banner após o encerramento', () => {
     });
     assert.equal(banners().length, 1);
     assert.match(banners()[0].allText(), /🏆 Vencedora: "sim"/);
+});
+
+test('formatEnqueteCountdown formata MM:SS e nunca fica negativo', () => {
+    const { enquete } = setup();
+    assert.equal(enquete.formatEnqueteCountdown(1000 + 90_000, 1000), '01:30');
+    assert.equal(enquete.formatEnqueteCountdown(1000 + 4_200, 1000), '00:05');
+    assert.equal(enquete.formatEnqueteCountdown(1000, 5000), '00:00');
 });

@@ -71,6 +71,19 @@ func (s *HTTPServer) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		settings.SorteioKeyword = strings.TrimSpace(settings.SorteioKeyword)
+		settings.SorteioAudience = monitor.NormalizeSorteioAudience(settings.SorteioAudience)
+		if !monitor.ValidSorteioAudience(settings.SorteioAudience) {
+			writeError(w, http.StatusBadRequest, monitor.ErrSorteioInvalidRules.Error())
+			return
+		}
+		if settings.SorteioDiamondsPerTicket < 0 || settings.SorteioDiamondsPerTicket > monitor.SorteioMaxDiamondsStep {
+			writeError(w, http.StatusBadRequest, monitor.ErrSorteioInvalidRules.Error())
+			return
+		}
+		if settings.SorteioMaxTickets < 0 || settings.SorteioMaxTickets > monitor.SorteioUpperMaxTickets {
+			writeError(w, http.StatusBadRequest, monitor.ErrSorteioInvalidRules.Error())
+			return
+		}
 		for target, tag := range settings.TargetGiftTags {
 			trimmed := strings.TrimSpace(tag)
 			if trimmed == "" {

@@ -401,3 +401,31 @@ type PixMessage struct {
 func (m PixMessage) MediaAvailable() bool {
 	return m.MediaPath != "" && m.MediaDeletedAt == ""
 }
+
+// --- Correlação Presente↔Pergunta (Random Forest / Aprendizado Contínuo) ---
+
+// CorrelationSample stores one zero-PII feature vector labeled by an operator.
+// Scoped strictly to OrgID (never live_id) so deleting past lives or restarting
+// never erases the organization's accumulated training history.
+type CorrelationSample struct {
+	OrgID          string    `json:"orgId"`
+	GroupID        string    `json:"groupId"`
+	CandidateSlot  int       `json:"candidateSlot"`
+	FeatureVersion int       `json:"featureVersion"`
+	Features       []float64 `json:"features"`
+	Label          int       `json:"label"`
+	Source         string    `json:"source"`
+	CreatedAt      string    `json:"createdAt,omitempty"`
+}
+
+// CorrelationModelRecord persists the active trained Random Forest of one organization.
+type CorrelationModelRecord struct {
+	OrgID          string  `json:"orgId"`
+	FeatureVersion int     `json:"featureVersion"`
+	SampleCount    int     `json:"sampleCount"`
+	GroupCount     int     `json:"groupCount"`
+	Top1Accuracy   float64 `json:"top1Accuracy"`
+	ModelJSON      string  `json:"-"`
+	UpdatedAt      string  `json:"updatedAt"`
+}
+

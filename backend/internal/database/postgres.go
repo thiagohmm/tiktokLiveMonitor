@@ -341,6 +341,34 @@ func (db *DB) migratePostgres() error {
 		`CREATE INDEX IF NOT EXISTS idx_live_forecasts_org_live
 			ON live_forecasts (org_id, live_id)`,
 		`ALTER TABLE live_forecasts ENABLE ROW LEVEL SECURITY`,
+		// Aprendizado contínuo de correlação Presente↔Pergunta (Random Forest).
+		// Escopado exclusivamente por org_id (SEM live_id): sobrevive à desconexão,
+		// troca de streamer, restart de container e exclusão de lives antigas.
+		`CREATE TABLE IF NOT EXISTS correlation_samples (
+			id              BIGSERIAL PRIMARY KEY,
+			org_id          TEXT NOT NULL,
+			group_id        TEXT NOT NULL,
+			candidate_slot  INTEGER NOT NULL,
+			feature_version INTEGER NOT NULL,
+			features_json   TEXT NOT NULL,
+			label           SMALLINT NOT NULL CHECK (label IN (0, 1)),
+			source          TEXT NOT NULL DEFAULT '',
+			created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (org_id, group_id, candidate_slot)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_correlation_samples_org_ver
+			ON correlation_samples (org_id, feature_version, id DESC)`,
+		`ALTER TABLE correlation_samples ENABLE ROW LEVEL SECURITY`,
+		`CREATE TABLE IF NOT EXISTS correlation_models (
+			org_id          TEXT PRIMARY KEY,
+			feature_version INTEGER NOT NULL,
+			sample_count    INTEGER NOT NULL DEFAULT 0,
+			group_count     INTEGER NOT NULL DEFAULT 0,
+			top1_accuracy   DOUBLE PRECISION NOT NULL DEFAULT 0,
+			model_json      TEXT NOT NULL,
+			updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`ALTER TABLE correlation_models ENABLE ROW LEVEL SECURITY`,
 	}
 
 	for _, s := range stmts {

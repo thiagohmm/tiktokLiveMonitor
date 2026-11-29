@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// IngestBridgeEventForTest feeds a synthetic bridge event through the full
+// Monitor pipeline in cross-package integration tests.
+func (m *Monitor) IngestBridgeEventForTest(eventType string, data EventData) {
+	m.handleBridgeEvent(eventType, data)
+}
+
 func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 	switch eventType {
 	case "connection-status":
@@ -53,13 +59,23 @@ func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 		user := extractFromData(data)
 		key := normalizeID(user.UniqueID)
 		m.pinnedUsers[key] = true
+		m.noteUserFollowerLocked(user)
 		m.mu.Unlock()
 		m.emit(eventType, data)
 		if user.UniqueID != "" {
 			m.emit(EventMarkUserRed, EventData{"uniqueId": key})
 		}
 
-	case "live-user-connected", "new-follower", "new-social-event":
+	case "new-follower":
+		m.mu.Lock()
+		user := extractFromData(data)
+		if key := normalizeID(user.UniqueID); key != "" {
+			m.sessionFollowers[key] = true
+		}
+		m.mu.Unlock()
+		m.emit(eventType, data)
+
+	case "live-user-connected", "new-social-event":
 		m.emit(eventType, data)
 
 	case "mark-user-red":
@@ -94,6 +110,7 @@ func (m *Monitor) handleChatMessage(data EventData) []pendingEmit {
 	}
 
 	user := extractFromData(data)
+	m.noteUserFollowerLocked(user)
 	now := time.Now().UnixMilli()
 
 	senderKey := normalizeID(user.UniqueID)
@@ -199,15 +216,25 @@ func (m *Monitor) handleTargetGift(data EventData) {
 
 	giftType, _ := toInt(data["giftType"])
 	repeatEnd := truthy(data["repeatEnd"])
+	var streakStarted int64
+	switch v := data["streakStartedAt"].(type) {
+	case int64:
+		streakStarted = v
+	case float64:
+		streakStarted = int64(v)
+	case int:
+		streakStarted = int64(v)
+	}
 
 	gift := GiftPayload{
-		GiftName:    giftName,
-		UniqueID:    user.UniqueID,
-		Nickname:    user.Nickname,
-		RepeatCount: repeatCount,
-		RepeatEnd:   repeatEnd,
-		GiftType:    giftType,
-		IsFollower:  user.IsFollower,
+		GiftName:        giftName,
+		UniqueID:        user.UniqueID,
+		Nickname:        user.Nickname,
+		RepeatCount:     repeatCount,
+		RepeatEnd:       repeatEnd,
+		GiftType:        giftType,
+		IsFollower:      user.IsFollower,
+		StreakStartedAt: streakStarted,
 	}
 	go m.correlateGiftWithQuestion(gift)
 }

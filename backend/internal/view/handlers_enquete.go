@@ -19,15 +19,17 @@ import (
 
 // enqueteStateView is the payload of every poll endpoint: state + resolved live.
 type enqueteStateView struct {
-	Active    bool                    `json:"active"`
-	Live      string                  `json:"live"`
-	Question  string                  `json:"question"`
-	Options   []monitor.EnqueteOption `json:"options"`
-	Total     int                     `json:"total"`
-	Winner    string                  `json:"winner"`
-	Tied      bool                    `json:"tied"`
-	StartedAt int64                   `json:"startedAt"`
-	EndedAt   int64                   `json:"endedAt"`
+	Active      bool                    `json:"active"`
+	Live        string                  `json:"live"`
+	Question    string                  `json:"question"`
+	Options     []monitor.EnqueteOption `json:"options"`
+	Total       int                     `json:"total"`
+	Winner      string                  `json:"winner"`
+	Tied        bool                    `json:"tied"`
+	StartedAt   int64                   `json:"startedAt"`
+	EndedAt     int64                   `json:"endedAt"`
+	DurationSec int                     `json:"durationSec,omitempty"`
+	EndsAt      int64                   `json:"endsAt,omitempty"`
 }
 
 func (s *HTTPServer) enqueteView(state monitor.EnqueteState, resolved string) enqueteStateView {
@@ -35,15 +37,17 @@ func (s *HTTPServer) enqueteView(state monitor.EnqueteState, resolved string) en
 		state.Options = []monitor.EnqueteOption{}
 	}
 	return enqueteStateView{
-		Active:    state.Active,
-		Live:      resolved,
-		Question:  state.Question,
-		Options:   state.Options,
-		Total:     state.Total,
-		Winner:    state.Winner,
-		Tied:      state.Tied,
-		StartedAt: state.StartedAt,
-		EndedAt:   state.EndedAt,
+		Active:      state.Active,
+		Live:        resolved,
+		Question:    state.Question,
+		Options:     state.Options,
+		Total:       state.Total,
+		Winner:      state.Winner,
+		Tied:        state.Tied,
+		StartedAt:   state.StartedAt,
+		EndedAt:     state.EndedAt,
+		DurationSec: state.DurationSec,
+		EndsAt:      state.EndsAt,
 	}
 }
 
@@ -61,6 +65,7 @@ func writeEnqueteError(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, monitor.ErrEnqueteLongOption),
 		errors.Is(err, monitor.ErrEnqueteDuplicateOption),
 		errors.Is(err, monitor.ErrEnqueteLongQuestion),
+		errors.Is(err, monitor.ErrEnqueteInvalidDuration),
 		errors.Is(err, model.ErrOrgRequired):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
@@ -109,13 +114,14 @@ func (s *HTTPServer) handleEnqueteStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var body struct {
-		Question string   `json:"question"`
-		Words    []string `json:"words"`
+		Question    string   `json:"question"`
+		Words       []string `json:"words"`
+		DurationSec int      `json:"durationSec"`
 	}
 	if !optionalJSONBody(w, r, &body) {
 		return
 	}
-	state, resolved, err := s.controller.StartEnquete(t.OrgID, r.URL.Query().Get("live"), body.Question, body.Words)
+	state, resolved, err := s.controller.StartEnquete(t.OrgID, r.URL.Query().Get("live"), body.Question, body.Words, body.DurationSec)
 	if err != nil {
 		writeEnqueteError(w, r, err)
 		return

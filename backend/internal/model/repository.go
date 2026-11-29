@@ -261,6 +261,18 @@ type PixValueRuleRepository interface {
 	ReplacePixValueRules(orgID string, cents []int64) error
 }
 
+// CorrelationRepository persists zero-PII training samples and the serialized
+// Random Forest model per organization across all past and future lives.
+// Kept as an optional capability interface (like forecastReader) so lightweight
+// unit-test mocks do not need to implement it unless testing ML persistence.
+type CorrelationRepository interface {
+	SaveCorrelationFeedbackBatch(orgID, groupID, source string, samples []CorrelationSample) (totalGroups int, err error)
+	ListCorrelationSamples(orgID string, featureVersion, limit int) ([]CorrelationSample, error)
+	CountCorrelationGroups(orgID string, featureVersion int) (int, error)
+	SaveCorrelationModel(record CorrelationModelRecord) error
+	GetCorrelationModel(orgID string, featureVersion int) (*CorrelationModelRecord, error)
+}
+
 // Repository combines all repository interfaces.
 type Repository interface {
 	FeedbackRepository

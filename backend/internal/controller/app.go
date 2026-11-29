@@ -39,6 +39,7 @@ type AppController struct {
 	flagSeenMu     sync.Mutex
 	settingsMu     sync.Mutex
 	settings       map[string]monitor.Settings
+	corr           correlationModelState
 	attachments    *MonitorAttachmentStore
 	pixQueue       *PixQueueService
 	forecast       *forecast.Counter
@@ -76,6 +77,7 @@ func NewAppController(
 		ranker:         ranking.New(ranking.DefaultWeights),
 		flagSeen:       make(map[string]struct{}),
 		settings:       make(map[string]monitor.Settings),
+		corr:           newCorrelationModelState(),
 		attachments:    NewMonitorAttachmentStore(),
 	}
 }
@@ -108,18 +110,29 @@ func (c *AppController) StartMonitoring(ctx context.Context, orgID, username str
 	case !errors.Is(err, model.ErrOrgNotFound):
 		return fmt.Errorf("load organization: %w", err)
 	}
+	c.EnsureOrgCorrelationModel(orgID)
 	return c.monitorManager.StartMonitoring(ctx, orgID, username, c.GetSettings(orgID), maxLives)
 }
 
 // StopMonitoring stops every live of every organization (shutdown).
 func (c *AppController) StopMonitoring() {
+	if c.monitorManager != nil {
+		seen := map[string]bool{}
+		for _, active := range c.monitorManager.ActiveLives() {
+			if active.OrgID != "" && !seen[active.OrgID] {
+				seen[active.OrgID] = true
+				c.ConsolidateOrgCorrelationModelIfNeeded(active.OrgID, false)
+			}
+		}
+	}
 	c.monitorManager.StopAll()
 }
 
 // StopMonitoringLive stops one live of the organization (every live when
-// username is empty).
+// username is empty) and consolidates any newly collected correlation feedback.
 func (c *AppController) StopMonitoringLive(orgID, username string) {
 	c.monitorManager.StopMonitoring(orgID, username)
+	c.ConsolidateOrgCorrelationModelIfNeeded(orgID, true)
 }
 
 // EnforceAllowedLives stops monitors that became unauthorized after regularization.
@@ -378,13 +391,13 @@ func (c *AppController) EnqueteState(orgID, live string) (monitor.EnqueteState, 
 	return state, resolved, err
 }
 
-// StartEnquete opens a poll with the operator's target words.
-func (c *AppController) StartEnquete(orgID, live, question string, words []string) (monitor.EnqueteState, string, error) {
+// StartEnquete opens a poll with the operator's target words (and optional durationSec).
+func (c *AppController) StartEnquete(orgID, live, question string, words []string, durationSec ...int) (monitor.EnqueteState, string, error) {
 	resolved, err := c.enqueteResolved(orgID, live)
 	if err != nil {
 		return monitor.EnqueteState{}, "", err
 	}
-	state, err := c.monitorManager.StartEnquete(orgID, resolved, question, words)
+	state, err := c.monitorManager.StartEnquete(orgID, resolved, question, words, durationSec...)
 	return state, resolved, err
 }
 

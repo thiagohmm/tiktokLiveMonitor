@@ -129,10 +129,19 @@ func TestEnqueteFullFlow(t *testing.T) {
 	if view := decodeEnqueteView(t, rec); view.Active || len(view.Options) != 0 || view.Total != 0 || view.Winner != "" {
 		t.Fatalf("reset retornou %#v", view)
 	}
-	rec = doEnqueteRequest(t, srv, http.MethodPost, "/api/enquete/start", map[string]any{"words": []string{"azul", "verde"}})
+	rec = doEnqueteRequest(t, srv, http.MethodPost, "/api/enquete/start", map[string]any{"words": []string{"azul", "verde"}, "durationSec": 5})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("start com durationSec inválido: expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doEnqueteRequest(t, srv, http.MethodPost, "/api/enquete/start", map[string]any{"words": []string{"azul", "verde"}, "durationSec": 60})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("start após reset: expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
+	if view := decodeEnqueteView(t, rec); view.DurationSec != 60 || view.EndsAt == 0 {
+		t.Fatalf("expected durationSec=60 and endsAt>0, got %#v", view)
+	}
+	_ = doEnqueteRequest(t, srv, http.MethodPost, "/api/enquete/reset", nil)
 }
 
 // A enquete de uma org não é visível para outra (isolamento multi-tenant).

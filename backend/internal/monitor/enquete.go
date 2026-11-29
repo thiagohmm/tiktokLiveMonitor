@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -34,7 +35,17 @@ const (
 	enqueteQuestionMax = 80
 	// enqueteVotersMax limita os votantes contabilizados em uma enquete.
 	enqueteVotersMax = 5000
+	// enqueteDurationMinSec e enqueteDurationMaxSec limitam o timer opcional.
+	enqueteDurationMinSec = 10
+	enqueteDurationMaxSec = 3600
 )
+
+// enqueteTickUnit permite acelerar o timer em testes unitários sem dormir segundos reais.
+var enqueteTickUnit atomic.Int64
+
+func init() {
+	enqueteTickUnit.Store(time.Second.Nanoseconds())
+}
 
 // Enquete errors surfaced by the API as-is (mensagens PT-BR para o painel).
 var (
@@ -54,6 +65,8 @@ var (
 	ErrEnqueteLongQuestion = fmt.Errorf("o título da enquete deve ter no máximo %d caracteres", enqueteQuestionMax)
 	// ErrEnqueteActive means a poll is already collecting votes.
 	ErrEnqueteActive = errors.New("encerre a enquete atual antes de iniciar outra")
+	// ErrEnqueteInvalidDuration means durationSec is outside 0 or [10..3600].
+	ErrEnqueteInvalidDuration = fmt.Errorf("a duração da enquete deve ser entre %d e %d segundos", enqueteDurationMinSec, enqueteDurationMaxSec)
 )
 
 // EnqueteVoter is the chat user who cast the first (and only) vote of a user:
@@ -73,14 +86,16 @@ type EnqueteOption struct {
 
 // EnqueteState is the in-memory snapshot returned by REST/SSE and used in tests.
 type EnqueteState struct {
-	Active    bool            `json:"active"`
-	Question  string          `json:"question"`
-	Options   []EnqueteOption `json:"options"`
-	Total     int             `json:"total"`
-	Winner    string          `json:"winner"`
-	Tied      bool            `json:"tied"`
-	StartedAt int64           `json:"startedAt"`
-	EndedAt   int64           `json:"endedAt"`
+	Active      bool            `json:"active"`
+	Question    string          `json:"question"`
+	Options     []EnqueteOption `json:"options"`
+	Total       int             `json:"total"`
+	Winner      string          `json:"winner"`
+	Tied        bool            `json:"tied"`
+	StartedAt   int64           `json:"startedAt"`
+	EndedAt     int64           `json:"endedAt"`
+	DurationSec int             `json:"durationSec,omitempty"`
+	EndsAt      int64           `json:"endsAt,omitempty"`
 }
 
 // enqueteOption is the internal, mutable option (state copy hides the map).
@@ -107,9 +122,16 @@ func normalizeEnqueteWord(s string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// StartEnquete validates the target words and opens the poll, clearing any
-// previous votes. words are the operator's spelling (shown in the panel).
-func (m *Monitor) StartEnquete(question string, words []string) (EnqueteState, error) {
+// StartEnquete validates the target words (and optional durationSec) and opens
+// the poll, clearing any previous votes. words are the operator's spelling.
+func (m *Monitor) StartEnquete(question string, words []string, durationSec ...int) (EnqueteState, error) {
+	dur := 0
+	if len(durationSec) > 0 {
+		dur = durationSec[0]
+	}
+	if dur < 0 || (dur > 0 && (dur < enqueteDurationMinSec || dur > enqueteDurationMaxSec)) {
+		return EnqueteState{}, ErrEnqueteInvalidDuration
+	}
 	options, err := buildEnqueteOptions(words)
 	if err != nil {
 		return EnqueteState{}, err
@@ -124,6 +146,11 @@ func (m *Monitor) StartEnquete(question string, words []string) (EnqueteState, e
 		m.mu.Unlock()
 		return EnqueteState{}, ErrEnqueteActive
 	}
+	m.stopEnqueteTimerLocked()
+	m.enqueteSeq++
+	seq := m.enqueteSeq
+	now := time.Now().UnixMilli()
+
 	m.enqueteActive = true
 	m.enqueteQuestion = question
 	m.enqueteOptions = options
@@ -132,13 +159,50 @@ func (m *Monitor) StartEnquete(question string, words []string) (EnqueteState, e
 		m.enqueteIndex[normalizeEnqueteWord(option.word)] = i
 	}
 	m.enqueteVoters = make(map[string]struct{}, len(m.enqueteVoters))
-	m.enqueteStartedAt = time.Now().UnixMilli()
+	m.enqueteStartedAt = now
 	m.enqueteEndedAt = 0
+	m.enqueteDurationSec = dur
+	m.enqueteEndsAt = 0
+	if dur > 0 {
+		wait := time.Duration(dur) * time.Duration(enqueteTickUnit.Load())
+		m.enqueteEndsAt = now + wait.Milliseconds()
+		m.enqueteTimer = time.AfterFunc(wait, func() {
+			m.expireEnquete(seq)
+		})
+	}
 	state := m.enqueteSnapshotLocked()
 	m.mu.Unlock()
 
 	m.emit(EventEnqueteState, enqueteStateData(state))
 	return state, nil
+}
+
+// stopEnqueteTimerLocked cancels a pending auto-stop timer; caller holds m.mu.
+func (m *Monitor) stopEnqueteTimerLocked() {
+	if m.enqueteTimer != nil {
+		m.enqueteTimer.Stop()
+		m.enqueteTimer = nil
+	}
+}
+
+// expireEnquete closes voting automatically when the countdown expires, guarded
+// by seq so a stale timer from a stopped/reset poll cannot touch a newer poll.
+func (m *Monitor) expireEnquete(seq uint64) {
+	m.mu.Lock()
+	if !m.enqueteActive || m.enqueteSeq != seq {
+		m.mu.Unlock()
+		return
+	}
+	m.enqueteActive = false
+	m.enqueteTimer = nil
+	if m.enqueteEndedAt == 0 {
+		m.enqueteEndedAt = time.Now().UnixMilli()
+	}
+	state := m.enqueteSnapshotLocked()
+	m.mu.Unlock()
+
+	m.emit(EventEnqueteState, enqueteStateData(state))
+	m.emit(EventEnqueteResult, enqueteStateData(state))
 }
 
 // buildEnqueteOptions validates the operator's word list (2..10 unique single
@@ -179,6 +243,8 @@ func buildEnqueteOptions(words []string) ([]enqueteOption, error) {
 // StopEnquete closes voting and keeps the votes for the final result.
 func (m *Monitor) StopEnquete() {
 	m.mu.Lock()
+	m.enqueteSeq++
+	m.stopEnqueteTimerLocked()
 	m.enqueteActive = false
 	if m.enqueteEndedAt == 0 {
 		m.enqueteEndedAt = time.Now().UnixMilli()
@@ -203,6 +269,8 @@ func (m *Monitor) ResetEnquete() {
 // resetEnqueteLocked drops the whole poll state (used by reset and by a new
 // connection, which starts a fresh live); caller holds m.mu.
 func (m *Monitor) resetEnqueteLocked() {
+	m.enqueteSeq++
+	m.stopEnqueteTimerLocked()
 	m.enqueteActive = false
 	m.enqueteQuestion = ""
 	m.enqueteOptions = nil
@@ -210,6 +278,8 @@ func (m *Monitor) resetEnqueteLocked() {
 	m.enqueteVoters = make(map[string]struct{})
 	m.enqueteStartedAt = 0
 	m.enqueteEndedAt = 0
+	m.enqueteDurationSec = 0
+	m.enqueteEndsAt = 0
 }
 
 // EnqueteSnapshot returns a stable copy of the live's poll state.
@@ -227,6 +297,10 @@ func (m *Monitor) collectEnqueteVote(comment string, user UserInfo) (pendingEmit
 	if !m.enqueteActive || len(m.enqueteOptions) == 0 {
 		return pendingEmit{}, false
 	}
+	now := time.Now().UnixMilli()
+	if m.enqueteEndsAt > 0 && now >= m.enqueteEndsAt {
+		return pendingEmit{}, false
+	}
 	uniqueID := strings.TrimSpace(user.UniqueID)
 	if uniqueID == "" {
 		return pendingEmit{}, false
@@ -240,14 +314,14 @@ func (m *Monitor) collectEnqueteVote(comment string, user UserInfo) (pendingEmit
 		return pendingEmit{}, false
 	}
 	if len(m.enqueteVoters) >= enqueteVotersMax {
-		log.Printf("[Enquete] votantes cheios (%d): voto de %s ignorado", enqueteVotersMax, uniqueID)
+		log.Printf("[Enquete] limite de %d votantes atingido; voto adicional ignorado", enqueteVotersMax)
 		return pendingEmit{}, false
 	}
 	nickname := strings.TrimSpace(user.Nickname)
 	if nickname == "" {
 		nickname = uniqueID
 	}
-	voter := EnqueteVoter{UniqueID: uniqueID, Nickname: nickname, VotedAt: time.Now().UnixMilli()}
+	voter := EnqueteVoter{UniqueID: uniqueID, Nickname: nickname, VotedAt: now}
 	m.enqueteOptions[index].voters = append(m.enqueteOptions[index].voters, voter)
 	m.enqueteVoters[key] = struct{}{}
 
@@ -273,12 +347,14 @@ func (m *Monitor) enqueteSnapshotLocked() EnqueteState {
 		})
 	}
 	state := EnqueteState{
-		Active:    m.enqueteActive,
-		Question:  m.enqueteQuestion,
-		Options:   options,
-		Total:     len(m.enqueteVoters),
-		StartedAt: m.enqueteStartedAt,
-		EndedAt:   m.enqueteEndedAt,
+		Active:      m.enqueteActive,
+		Question:    m.enqueteQuestion,
+		Options:     options,
+		Total:       len(m.enqueteVoters),
+		StartedAt:   m.enqueteStartedAt,
+		EndedAt:     m.enqueteEndedAt,
+		DurationSec: m.enqueteDurationSec,
+		EndsAt:      m.enqueteEndsAt,
 	}
 	state.Winner, state.Tied = enqueteWinner(options)
 	return state
@@ -320,7 +396,7 @@ func enqueteStateData(state EnqueteState) EventData {
 	if state.Options == nil {
 		state.Options = []EnqueteOption{}
 	}
-	return EventData{
+	data := EventData{
 		"active":    state.Active,
 		"question":  state.Question,
 		"options":   state.Options,
@@ -330,4 +406,11 @@ func enqueteStateData(state EnqueteState) EventData {
 		"startedAt": state.StartedAt,
 		"endedAt":   state.EndedAt,
 	}
+	if state.DurationSec > 0 {
+		data["durationSec"] = state.DurationSec
+	}
+	if state.EndsAt > 0 {
+		data["endsAt"] = state.EndsAt
+	}
+	return data
 }

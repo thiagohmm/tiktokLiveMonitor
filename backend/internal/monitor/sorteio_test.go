@@ -265,3 +265,70 @@ func TestSorteioDrawLargePoolPerformance(t *testing.T) {
 		t.Fatalf("draw too slow: %v", elapsed)
 	}
 }
+
+func TestSorteioAudienceFiltersAndDiamondWeights(t *testing.T) {
+	m, _ := New()
+	m.SetSettings(Settings{
+		SorteioKeyword:           "euquero",
+		SorteioAudience:          SorteioAudienceFollowers,
+		SorteioDiamondsPerTicket: 50,
+		SorteioMaxTickets:        5,
+	})
+	m.StartSorteio()
+
+	// Não-seguidor não entra quando audience == followers.
+	m.handleBridgeEvent("new-chat-message", EventData{
+		"uniqueId": "visitante", "nickname": "Visitante", "isFollower": false, "comment": "euquero",
+	})
+	if len(m.SorteioSnapshot().Participants) != 0 {
+		t.Fatal("non-follower should not enter followers-only raffle")
+	}
+
+	// Seguidor entra (com 1 bilhete inicialmente).
+	m.handleBridgeEvent("new-follower", EventData{"uniqueId": "fiel", "nickname": "Fiel"})
+	m.handleBridgeEvent("new-chat-message", EventData{"uniqueId": "fiel", "nickname": "Fiel", "comment": "euquero"})
+	snap := m.SorteioSnapshot()
+	if len(snap.Participants) != 1 || snap.Participants[0].Tickets != 1 {
+		t.Fatalf("expected follower with 1 ticket, got %#v", snap)
+	}
+
+	// Presente liquidado de 100 diamantes ("confetti" = 100) durante a coleta sobe para 1 + 100/50 = 3 bilhetes!
+	m.handleBridgeEvent("any-gift-received", EventData{
+		"uniqueId": "fiel", "nickname": "Fiel", "giftName": "confetti", "repeatCount": 1, "repeatEnd": true,
+	})
+	snap = m.SorteioSnapshot()
+	if snap.Participants[0].Tickets != 3 || snap.TotalTickets != 3 {
+		t.Fatalf("expected 3 tickets after 100-diamond gift, got %#v", snap)
+	}
+
+	// Modo só doadores + entrada manual (exceção deliberada sempre aceita com 1 bilhete).
+	m.ResetSorteio()
+	m.SetSettings(Settings{
+		SorteioKeyword:           "euquero",
+		SorteioAudience:          SorteioAudienceGifters,
+		SorteioDiamondsPerTicket: 50,
+		SorteioMaxTickets:        4,
+	})
+	m.handleBridgeEvent("new-chat-message", EventData{"uniqueId": "semgift", "comment": "euquero"})
+	m.handleBridgeEvent("new-chat-message", EventData{"uniqueId": "fiel", "comment": "euquero"}) // já doou 100 💎 na sessão!
+	if _, added, err := m.AddSorteioManualParticipant("ConvidadoManual"); err != nil || !added {
+		t.Fatalf("manual add failed: %v", err)
+	}
+
+	snap = m.SorteioSnapshot()
+	if len(snap.Participants) != 2 {
+		t.Fatalf("expected gifter + manual = 2 participants, got %#v", snap.Participants)
+	}
+	if snap.TotalTickets != 4 {
+		t.Fatalf("expected 3 + 1 = 4 total tickets, got %d", snap.TotalTickets)
+	}
+
+	// Sorteio de 2 vencedores nunca duplica participante mesmo quando um tem mais bilhetes.
+	winners, err := m.DrawSorteio(2)
+	if err != nil || len(winners) != 2 {
+		t.Fatalf("weighted draw failed: winners=%v err=%v", winners, err)
+	}
+	if winners[0].UniqueID == winners[1].UniqueID {
+		t.Fatalf("duplicate winner in weighted draw: %#v", winners)
+	}
+}

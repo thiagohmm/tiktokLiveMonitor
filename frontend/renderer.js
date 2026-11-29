@@ -1900,6 +1900,7 @@ function handleConnectionStatus(data) {
         loadForecast();
         loadSorteio();
         loadEnquete();
+        loadCorrelationModelStatus();
         console.log('[Frontend] handleConnectionStatus: restaurando históricos...');
         loadAllGifts();
         loadPendingTargetGifts();
@@ -2021,7 +2022,8 @@ function updateQueueCell(row) {
     }
 
     const giftCell = row.querySelector('.gift-name-cell');
-    const tag = giftCell ? targetGiftTagFor(giftCell.innerText) : '';
+    const rawGiftName = row.dataset.giftName || (giftCell ? giftCell.innerText : '');
+    const tag = rawGiftName ? targetGiftTagFor(rawGiftName) : '';
     if (tag) {
         const tagBadge = document.createElement('span');
         tagBadge.className = 'queue-tag-badge';
@@ -2080,9 +2082,10 @@ function addUserToList(user, options = {}) {
     }
 
     const existingRow = !historyId && Array.from(userTableBody.querySelectorAll('.user-row')).find(row => {
+        const rowGift = row.dataset.giftName || row.querySelector('.gift-name-cell').innerText;
         return !row.dataset.historyId &&
             String(row.getAttribute('data-id')).toLowerCase() === String(user.uniqueId).toLowerCase() &&
-            row.querySelector('.gift-name-cell').innerText === user.giftName;
+            rowGift === user.giftName;
     });
 
     if (existingRow) {
@@ -2118,6 +2121,7 @@ function addUserToList(user, options = {}) {
     const tr = document.createElement('tr');
     tr.className = 'user-row';
     tr.setAttribute('data-id', user.uniqueId);
+    tr.dataset.giftName = String(user.giftName || '');
     if (historyId) {
         tr.dataset.historyId = historyId;
     }
@@ -2250,7 +2254,7 @@ function getTargetExpirationMs() {
 function resetTargetGiftTimers() {
     Array.from(userTableBody.querySelectorAll('.user-row')).forEach(row => {
         const uniqueId = row.getAttribute('data-id');
-        const giftName = row.querySelector('.gift-name-cell')?.innerText;
+        const giftName = row.dataset.giftName || row.querySelector('.gift-name-cell')?.innerText;
         if (uniqueId && giftName) {
             // Mantém o horário original do presente e só reaplica o prazo atual.
             startAutoRemoveTimer(uniqueId, giftName, row, { refreshStart: false });
@@ -2600,8 +2604,10 @@ function handleKeywordMention(data) {
     });
 }
 
-// Adiciona/atualiza uma correlação entre presente e pergunta.
+// Adiciona/atualiza uma correlação entre presente e pergunta e acopla na fila principal.
 function addCorrelationMessageToList(data) {
+    attachCorrelationToTargetGiftRow(data);
+
     if (!correlationMessagesTableBody) {
         return;
     }
@@ -2643,13 +2649,16 @@ function addCorrelationMessageToList(data) {
     tdConfidence.setAttribute('data-label', 'Tipo');
     const confidenceBadge = document.createElement('span');
     confidenceBadge.className = 'infraction-category';
-    confidenceBadge.textContent = String(data.confidence || 'medium').toUpperCase();
+    const pct = Number.isFinite(Number(data.score)) && Number(data.score) > 0
+        ? ` · ${Math.round(Number(data.score) * 100)}%`
+        : '';
+    confidenceBadge.textContent = `${String(data.confidence || 'medium').toUpperCase()}${pct}`;
     tdConfidence.appendChild(confidenceBadge);
 
     const tdMethod = document.createElement('td');
     tdMethod.setAttribute('data-label', 'Detalhe');
-    const methodLabel = String(data.method || 'heuristica');
-    tdMethod.textContent = data.replacement ? `${methodLabel} (ajustada)` : methodLabel;
+    const srcLabel = data.modelSource === 'rf-org' ? 'floresta treinada' : String(data.method || 'random-forest');
+    tdMethod.textContent = data.replacement ? `${srcLabel} (ajustada)` : srcLabel;
 
     tr.appendChild(tdGiftUser);
     tr.appendChild(tdQuestion);
@@ -2659,6 +2668,228 @@ function addCorrelationMessageToList(data) {
     correlationMessagesTableBody.prepend(tr);
     if (correlationMessagesTableBody.children.length > 50) {
         correlationMessagesTableBody.lastChild.remove();
+    }
+}
+
+function findMatchingTargetGiftRowForCorrelation(data) {
+    if (!userTableBody || !data) return null;
+    const rows = Array.from(userTableBody.querySelectorAll('.user-row'));
+    if (!rows.length) return null;
+
+    const correlationId = String(data.correlationId || '').trim();
+    if (correlationId) {
+        const bound = rows.find(r => r.dataset.correlationId === correlationId);
+        if (bound) return bound;
+    }
+
+    const uid = String(data.giftUserId || '').trim().toLowerCase();
+    const giftName = String(data.giftName || '').trim();
+    const translatedGift = translateGiftName(giftName);
+
+    const matches = rows.filter(row => {
+        const rowUid = String(row.getAttribute('data-id') || '').trim().toLowerCase();
+        if (uid && rowUid !== uid) return false;
+        const rowGift = String(row.dataset.giftName || row.querySelector('.gift-name-cell')?.innerText || '').trim();
+        if (!giftName || !rowGift) return true;
+        return giftMatchesTarget(rowGift, giftName) ||
+            giftMatchesTarget(giftName, rowGift) ||
+            giftMatchesTarget(rowGift, translatedGift) ||
+            giftMatchesTarget(translatedGift, rowGift);
+    });
+
+    if (!matches.length) return null;
+    const unconfirmed = matches.filter(r => r.dataset.corrConfirmed !== 'true');
+    const pool = unconfirmed.length ? unconfirmed : matches;
+    return pool[pool.length - 1];
+}
+
+function attachCorrelationToTargetGiftRow(data) {
+    const row = findMatchingTargetGiftRowForCorrelation(data);
+    if (!row || !data || !data.question) return false;
+    if (data.replacement && row.dataset.corrDecided === 'true') return false;
+    const giftCell = row.querySelector('.gift-name-cell');
+    if (!giftCell) return false;
+
+    const pureGift = row.dataset.giftName || giftCell.textContent || '';
+    row.dataset.giftName = pureGift;
+    const correlationId = String(data.correlationId || '').trim();
+    if (correlationId) {
+        row.dataset.correlationId = correlationId;
+    }
+
+    const existingBox = giftCell.querySelector('.corr-inline-box');
+    if (existingBox) {
+        existingBox.remove();
+    } else {
+        giftCell.textContent = '';
+        const primarySpan = document.createElement('span');
+        primarySpan.className = 'gift-primary-name';
+        primarySpan.textContent = pureGift;
+        giftCell.appendChild(primarySpan);
+    }
+
+    const box = document.createElement('div');
+    box.className = 'corr-inline-box';
+
+    const head = document.createElement('div');
+    head.className = 'corr-inline-head';
+
+    const scoreSpan = document.createElement('span');
+    scoreSpan.className = 'corr-inline-score';
+    const pct = Number.isFinite(Number(data.score)) && Number(data.score) > 0
+        ? ` (${Math.round(Number(data.score) * 100)}%)`
+        : '';
+    scoreSpan.textContent = `💬 Pergunta sugerida${pct}`;
+    head.appendChild(scoreSpan);
+
+    const bar = document.createElement('div');
+    bar.className = 'corr-feedback-bar';
+
+    const questionDiv = document.createElement('div');
+    questionDiv.className = 'corr-inline-question';
+    questionDiv.textContent = data.question;
+
+    const altList = document.createElement('div');
+    altList.className = 'corr-alt-list';
+    altList.hidden = true;
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'corr-fb-btn confirm';
+    confirmBtn.textContent = '✓';
+    confirmBtn.title = 'Confirmar pergunta certa (ensina o Random Forest)';
+    confirmBtn.addEventListener('click', () => {
+        submitCorrelationFeedback(correlationId, 'confirm', Number(data.selectedSlot) || 0, row);
+    });
+    bar.appendChild(confirmBtn);
+
+    const alts = Array.isArray(data.alternatives) ? data.alternatives : [];
+    if (alts.length > 0 && correlationId) {
+        const swapBtn = document.createElement('button');
+        swapBtn.type = 'button';
+        swapBtn.className = 'corr-fb-btn swap';
+        swapBtn.textContent = '🔄';
+        swapBtn.title = 'Escolher outra mensagem recente deste doador';
+        swapBtn.addEventListener('click', () => {
+            altList.hidden = !altList.hidden;
+        });
+        bar.appendChild(swapBtn);
+
+        for (const alt of alts) {
+            const optBtn = document.createElement('button');
+            optBtn.type = 'button';
+            optBtn.className = 'corr-alt-btn';
+            optBtn.textContent = `↪ ${alt.comment}`;
+            optBtn.addEventListener('click', () => {
+                altList.hidden = true;
+                submitCorrelationFeedback(correlationId, 'select', Number(alt.slot) || 0, row, alt.comment);
+            });
+            altList.appendChild(optBtn);
+        }
+    }
+
+    const rejectBtn = document.createElement('button');
+    rejectBtn.type = 'button';
+    rejectBtn.className = 'corr-fb-btn reject';
+    rejectBtn.textContent = '✕';
+    rejectBtn.title = 'Descartar sugestão incorreta';
+    rejectBtn.addEventListener('click', () => {
+        submitCorrelationFeedback(correlationId, 'reject', Number(data.selectedSlot) || 0, row);
+    });
+    bar.appendChild(rejectBtn);
+
+    head.appendChild(bar);
+    box.appendChild(head);
+    box.appendChild(questionDiv);
+    if (alts.length > 0) {
+        box.appendChild(altList);
+    }
+    giftCell.appendChild(box);
+    return true;
+}
+
+async function submitCorrelationFeedback(correlationId, action, selectedSlot, row, optimisticQuestion) {
+    if (!correlationId) return;
+    const box = row ? row.querySelector('.corr-inline-box') : null;
+    if (row) row.dataset.corrDecided = 'true';
+    if (action === 'reject') {
+        if (box) box.remove();
+        if (row) delete row.dataset.corrConfirmed;
+    } else if (box) {
+        box.classList.add('confirmed');
+        if (row) row.dataset.corrConfirmed = 'true';
+        const scoreEl = box.querySelector('.corr-inline-score');
+        if (scoreEl) scoreEl.textContent = '✓ Pergunta confirmada';
+        if (optimisticQuestion) {
+            const qEl = box.querySelector('.corr-inline-question');
+            if (qEl) qEl.textContent = optimisticQuestion;
+        }
+    }
+
+    try {
+        const res = await fetch('/api/correlations/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                live: sorteioLivePin || '',
+                correlationId,
+                action,
+                selectedSlot: Number(selectedSlot) || 0
+            })
+        });
+        if (res.ok) {
+            const payload = await res.json().catch(() => null);
+            if (payload) {
+                applyCorrelationFeedbackSync(payload);
+            }
+            loadCorrelationModelStatus();
+        }
+    } catch (error) {
+        console.error('[Frontend] Erro ao enviar feedback de correlação:', error);
+    }
+}
+
+function applyCorrelationFeedbackSync(data) {
+    if (!data || !data.correlationId || !userTableBody) return;
+    const row = Array.from(userTableBody.querySelectorAll('.user-row'))
+        .find(r => r.dataset.correlationId === String(data.correlationId));
+    if (!row) return;
+    const box = row.querySelector('.corr-inline-box');
+    row.dataset.corrDecided = 'true';
+    if (data.action === 'reject') {
+        if (box) box.remove();
+        delete row.dataset.corrConfirmed;
+        return;
+    }
+    if (box) {
+        box.classList.add('confirmed');
+        row.dataset.corrConfirmed = 'true';
+        const scoreEl = box.querySelector('.corr-inline-score');
+        if (scoreEl) scoreEl.textContent = '✓ Pergunta confirmada';
+        if (data.question) {
+            const qEl = box.querySelector('.corr-inline-question');
+            if (qEl) qEl.textContent = data.question;
+        }
+    }
+}
+
+async function loadCorrelationModelStatus() {
+    const badge = document.getElementById('correlationModelBadge');
+    if (!badge) return;
+    try {
+        const res = await fetch('/api/correlations/model');
+        if (!res.ok) return;
+        const status = await res.json();
+        if (status.activeSource === 'trained') {
+            const acc = Math.round((Number(status.top1Accuracy) || 0) * 100);
+            badge.textContent = `🌲 Floresta treinada · ${status.groupCount || status.trainedGroups || 0} feedback(s) (${acc}%)`;
+        } else if (Number(status.groupCount) > 0) {
+            badge.textContent = `🌲 Modelo base · ${status.groupCount} feedback(s) salvo(s)`;
+        } else {
+            badge.textContent = '🌲 Modelo base ativo';
+        }
+    } catch (_) {
+        // Silencioso se offline
     }
 }
 
@@ -2716,6 +2947,7 @@ async function loadInitialState() {
         loadForecast();
         loadSorteio();
         loadEnquete();
+        loadCorrelationModelStatus();
     } catch (error) {
         setStatus('Servidor indisponível', 'error');
     }
@@ -2837,7 +3069,11 @@ function setupEventStream() {
 
     eventSource.addEventListener('new-gift-user', event => {
         try {
-            addUserToList(JSON.parse(event.data));
+            const payload = JSON.parse(event.data);
+            addUserToList(payload);
+            if (window.TLMAlerts && typeof window.TLMAlerts.onTargetGift === 'function') {
+                window.TLMAlerts.onTargetGift(payload);
+            }
         } catch (error) {
             console.error('[Frontend] Falha ao registrar presente alvo:', error, event.data);
         }
@@ -2874,9 +3110,22 @@ function setupEventStream() {
 
     eventSource.addEventListener('gift-question-correlation', event => {
         try {
-            addCorrelationMessageToList(JSON.parse(event.data));
+            const payload = JSON.parse(event.data);
+            addCorrelationMessageToList(payload);
+            if (window.TLMAlerts && typeof window.TLMAlerts.onCorrelation === 'function') {
+                window.TLMAlerts.onCorrelation(payload);
+            }
         } catch (error) {
             console.error('[Frontend] Falha ao registrar correlação:', error, event.data);
+        }
+    });
+
+    eventSource.addEventListener('correlation-feedback', event => {
+        try {
+            applyCorrelationFeedbackSync(JSON.parse(event.data));
+            loadCorrelationModelStatus();
+        } catch (error) {
+            console.error('[Frontend] Falha ao sincronizar feedback de correlação:', error);
         }
     });
 
@@ -2921,7 +3170,11 @@ function setupEventStream() {
     });
 
     eventSource.addEventListener('enquete-result', event => {
-        handleEnqueteResultEvent(JSON.parse(event.data));
+        const payload = JSON.parse(event.data);
+        handleEnqueteResultEvent(payload);
+        if (window.TLMAlerts && typeof window.TLMAlerts.onEnqueteResult === 'function') {
+            window.TLMAlerts.onEnqueteResult(payload);
+        }
     });
 
     eventSource.onerror = () => {
@@ -4053,6 +4306,8 @@ async function loadAllowedLiveChoices() {
 // Estado espelha o backend (Monitor da live): coleta por palavra-chave no
 // chat + entradas manuais; vencedores saem da caixa a cada sorteio.
 const sorteioKeywordInput = document.getElementById('sorteioKeywordInput');
+const sorteioAudienceSelect = document.getElementById('sorteioAudienceSelect');
+const sorteioDiamondsInput = document.getElementById('sorteioDiamondsInput');
 const sorteioSaveKeywordBtn = document.getElementById('sorteioSaveKeywordBtn');
 const sorteioToggleBtn = document.getElementById('sorteioToggleBtn');
 const sorteioAddInput = document.getElementById('sorteioAddInput');
@@ -4067,7 +4322,7 @@ const sorteioWinnersList = document.getElementById('sorteioWinnersList');
 const sorteioCopyBtn = document.getElementById('sorteioCopyBtn');
 const sorteioLiveLabel = document.getElementById('sorteioLiveLabel');
 
-let sorteioState = { active: false, keyword: '', live: '', participants: [], winners: [] };
+let sorteioState = { active: false, keyword: '', audience: 'all', diamondsPerTicket: 0, totalTickets: 0, live: '', participants: [], winners: [] };
 let sorteioStatusTimer = null;
 
 // ?live= da live fixada (string vazia deixa o servidor resolver).
@@ -4098,11 +4353,19 @@ function renderSorteio() {
     if (sorteioKeywordInput && document.activeElement !== sorteioKeywordInput) {
         sorteioKeywordInput.value = sorteioState.keyword || '';
     }
+    if (sorteioAudienceSelect && document.activeElement !== sorteioAudienceSelect) {
+        sorteioAudienceSelect.value = sorteioState.audience || 'all';
+    }
+    if (sorteioDiamondsInput && document.activeElement !== sorteioDiamondsInput) {
+        sorteioDiamondsInput.value = String(Number(sorteioState.diamondsPerTicket) || 0);
+    }
     if (sorteioLiveLabel) {
         sorteioLiveLabel.textContent = sorteioState.live ? `· @${sorteioState.live}` : '';
     }
     if (sorteioParticipantsCount) {
-        sorteioParticipantsCount.textContent = String(sorteioState.participants.length);
+        const count = sorteioState.participants.length;
+        const totalTickets = sorteioState.participants.reduce((acc, p) => acc + Math.max(1, Number(p.tickets) || 1), 0);
+        sorteioParticipantsCount.textContent = totalTickets > count ? `${count} · ${totalTickets} bilhetes` : String(count);
     }
     if (sorteioDrawBtn) {
         sorteioDrawBtn.disabled = sorteioState.participants.length === 0;
@@ -4130,6 +4393,14 @@ function renderSorteio() {
             tag.className = 'sorteio-participant-tag';
             tag.textContent = 'manual';
             row.appendChild(tag);
+        }
+        const tickets = Math.max(1, Number(participant.tickets) || 1);
+        if (tickets > 1) {
+            const ticketBadge = document.createElement('span');
+            ticketBadge.className = 'sorteio-participant-tag';
+            ticketBadge.textContent = `🎟️ x${tickets}`;
+            ticketBadge.title = participant.diamonds ? `${participant.diamonds} 💎 enviados na sessão` : `${tickets} chances`;
+            row.appendChild(ticketBadge);
         }
 
         const remove = document.createElement('button');
@@ -4196,8 +4467,7 @@ async function loadSorteio() {
     }
 }
 
-// Salva a palavra-chave nas settings da org (mesmo fluxo de merge dos
-// presentes alvos: GET settings → merge → POST).
+// Salva a palavra-chave e regras do sorteio nas settings da org.
 async function saveSorteioKeyword() {
     if (!sorteioKeywordInput) return;
     const keyword = sorteioKeywordInput.value.trim();
@@ -4205,6 +4475,9 @@ async function saveSorteioKeyword() {
         showSorteioStatus('A palavra-chave deve ter no máximo 40 caracteres.', true);
         return;
     }
+    const audience = sorteioAudienceSelect ? sorteioAudienceSelect.value : 'all';
+    const diamondsPerTicket = Math.max(0, Math.min(100000, parseInt(sorteioDiamondsInput?.value, 10) || 0));
+    if (sorteioDiamondsInput) sorteioDiamondsInput.value = String(diamondsPerTicket);
     try {
         const response = await fetch('/api/settings');
         if (!response.ok) {
@@ -4213,31 +4486,49 @@ async function saveSorteioKeyword() {
         }
         const settings = await response.json();
         if (!settings || typeof settings !== 'object' || !('moderationEnabled' in settings)) {
-            showSorteioStatus('Configurações indisponíveis — palavra-chave não salva.', true);
+            showSorteioStatus('Configurações indisponíveis — regras não salvas.', true);
             return;
         }
         const res = await fetch('/api/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...settings, sorteioKeyword: keyword })
+            body: JSON.stringify({
+                ...settings,
+                sorteioKeyword: keyword,
+                sorteioAudience: audience,
+                sorteioDiamondsPerTicket: diamondsPerTicket
+            })
         });
         if (!res.ok) {
-            showSorteioStatus('Não foi possível salvar a palavra-chave.', true);
+            showSorteioStatus('Não foi possível salvar as regras do sorteio.', true);
             return;
         }
         sorteioState.keyword = keyword;
-        showSorteioStatus(keyword ? `Palavra-chave salva: "${keyword}"` : 'Palavra-chave removida.');
+        sorteioState.audience = audience;
+        sorteioState.diamondsPerTicket = diamondsPerTicket;
+        loadSorteio();
+        showSorteioStatus(keyword ? `Regras salvas (palavra: "${keyword}")` : 'Regras do sorteio atualizadas.');
     } catch (error) {
-        console.error('[Frontend] Erro ao salvar palavra-chave do sorteio:', error);
-        showSorteioStatus('Erro ao salvar a palavra-chave.', true);
+        console.error('[Frontend] Erro ao salvar regras do sorteio:', error);
+        showSorteioStatus('Erro ao salvar as regras do sorteio.', true);
     }
 }
 
 // Liga/desliga a coleta automática pelo chat.
 async function toggleSorteioCollection() {
+    const starting = !sorteioState.active;
     const path = (sorteioState.active ? '/api/sorteio/stop' : '/api/sorteio/start') + sorteioQuery();
+    const startBody = starting ? JSON.stringify({
+        keyword: sorteioKeywordInput ? sorteioKeywordInput.value.trim() : undefined,
+        audience: sorteioAudienceSelect ? sorteioAudienceSelect.value : undefined,
+        diamondsPerTicket: sorteioDiamondsInput ? Math.max(0, parseInt(sorteioDiamondsInput.value, 10) || 0) : undefined
+    }) : undefined;
     try {
-        const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        const response = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: startBody
+        });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
             showSorteioStatus(payload.error || 'Não foi possível mudar a coleta.', true);
@@ -4377,6 +4668,9 @@ function applySorteioStateView(payload) {
     sorteioState = {
         active: Boolean(payload.active),
         keyword: payload.keyword !== undefined ? (payload.keyword || '') : sorteioState.keyword,
+        audience: payload.audience !== undefined ? (payload.audience || 'all') : (sorteioState.audience || 'all'),
+        diamondsPerTicket: payload.diamondsPerTicket !== undefined ? (Number(payload.diamondsPerTicket) || 0) : (sorteioState.diamondsPerTicket || 0),
+        totalTickets: Number(payload.totalTickets) || 0,
         live: payload.live !== undefined ? (payload.live || '') : sorteioState.live,
         participants: payload.participants || [],
         winners: payload.winners || []
@@ -4392,6 +4686,9 @@ function handleSorteioStateEvent(data) {
     if (Array.isArray(data.participants)) {
         sorteioState.participants = data.participants;
     }
+    if (data.totalTickets !== undefined) {
+        sorteioState.totalTickets = Number(data.totalTickets) || 0;
+    }
     renderSorteio();
 }
 
@@ -4403,7 +4700,10 @@ function handleSorteioParticipantEvent(data) {
     sorteioState.participants.push({
         uniqueId: data.uniqueId,
         nickname: data.nickname || data.uniqueId,
-        manual: Boolean(data.manual)
+        manual: Boolean(data.manual),
+        isFollower: Boolean(data.isFollower),
+        diamonds: Number(data.diamonds) || 0,
+        tickets: Math.max(1, Number(data.tickets) || 1)
     });
     renderSorteio();
 }
@@ -4446,6 +4746,8 @@ if (sorteioCopyBtn) sorteioCopyBtn.addEventListener('click', copySorteioWinners)
 // O estado espelha o Monitor da live (backend), como o Sorteio.
 const enqueteToggleBtn = document.getElementById('enqueteToggleBtn');
 const enqueteResetBtn = document.getElementById('enqueteResetBtn');
+const enqueteDurationSelect = document.getElementById('enqueteDurationSelect');
+const enqueteTimerBadge = document.getElementById('enqueteTimerBadge');
 const enqueteQuestionInput = document.getElementById('enqueteQuestionInput');
 const enqueteWordInput = document.getElementById('enqueteWordInput');
 const enqueteAddWordBtn = document.getElementById('enqueteAddWordBtn');
@@ -4459,12 +4761,44 @@ const enqueteLiveLabel = document.getElementById('enqueteLiveLabel');
 const ENQUETE_MIN_WORDS = 2;
 const ENQUETE_MAX_WORDS = 10;
 
-let enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0 };
+let enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0, durationSec: 0, endsAt: 0 };
 // Palavras em edição (antes de iniciar); espelham as opções quando ativas.
 let enqueteDraftWords = [];
 // Índices com a lista de votantes aberta.
 const enqueteExpanded = new Set();
 let enqueteStatusTimer = null;
+let enqueteCountdownTimer = null;
+
+function formatEnqueteCountdown(endsAt, nowMs) {
+    const remainingSec = Math.max(0, Math.ceil((Number(endsAt) - Number(nowMs)) / 1000));
+    const min = Math.floor(remainingSec / 60);
+    const sec = remainingSec % 60;
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+function stopEnqueteCountdown() {
+    if (enqueteCountdownTimer) {
+        clearTimeout(enqueteCountdownTimer);
+        enqueteCountdownTimer = null;
+    }
+}
+
+function updateEnqueteCountdownBadge() {
+    if (!enqueteTimerBadge) return;
+    if (!enqueteState.active || !enqueteState.endsAt) {
+        enqueteTimerBadge.hidden = true;
+        enqueteTimerBadge.textContent = '';
+        stopEnqueteCountdown();
+        return;
+    }
+    const now = Date.now();
+    enqueteTimerBadge.hidden = false;
+    enqueteTimerBadge.textContent = `⏱ ${formatEnqueteCountdown(enqueteState.endsAt, now)}`;
+    stopEnqueteCountdown();
+    if (enqueteState.endsAt > now) {
+        enqueteCountdownTimer = setTimeout(updateEnqueteCountdownBadge, 250);
+    }
+}
 
 // ?live= da live fixada (mesma pinagem usada pelo Sorteio).
 function enqueteQuery() {
@@ -4700,6 +5034,13 @@ function renderEnquete() {
             : 'Palavra-alvo (ex.: sim)';
     }
     if (enqueteAddWordBtn) enqueteAddWordBtn.disabled = wordsLocked;
+    if (enqueteDurationSelect) {
+        enqueteDurationSelect.disabled = enqueteState.active;
+        if (enqueteState.durationSec && enqueteState.active) {
+            enqueteDurationSelect.value = String(enqueteState.durationSec);
+        }
+    }
+    updateEnqueteCountdownBadge();
     renderEnqueteWords();
     renderEnqueteResults();
 }
@@ -4710,7 +5051,7 @@ async function loadEnquete() {
     try {
         const response = await fetch('/api/enquete' + enqueteQuery());
         if (response.status === 409) {
-            enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0 };
+            enqueteState = { active: false, question: '', live: '', options: [], total: 0, winner: '', tied: false, startedAt: 0, endedAt: 0, durationSec: 0, endsAt: 0 };
             renderEnquete();
             showEnqueteStatus('Conecte-se a uma live para usar a enquete.');
             return;
@@ -4738,7 +5079,9 @@ function applyEnqueteStateView(payload) {
         winner: payload.winner || '',
         tied: Boolean(payload.tied),
         startedAt: Number(payload.startedAt) || 0,
-        endedAt: Number(payload.endedAt) || 0
+        endedAt: Number(payload.endedAt) || 0,
+        durationSec: Number(payload.durationSec) || 0,
+        endsAt: Number(payload.endsAt) || 0
     };
     if (!enqueteState.active && !enqueteDraftWords.length) {
         enqueteDraftWords = enqueteState.options.map(option => option.word);
@@ -4787,12 +5130,14 @@ async function startEnquete() {
         return;
     }
     try {
+        const durationSec = enqueteDurationSelect ? (parseInt(enqueteDurationSelect.value, 10) || 0) : 0;
         const response = await fetch('/api/enquete/start' + enqueteQuery(), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 question: enqueteQuestionInput ? enqueteQuestionInput.value.trim() : '',
-                words: enqueteDraftWords
+                words: enqueteDraftWords,
+                durationSec
             })
         });
         const payload = await response.json().catch(() => ({}));
@@ -4895,7 +5240,9 @@ function handleEnqueteStateEvent(data) {
         winner: data.winner || '',
         tied: Boolean(data.tied),
         startedAt: Number(data.startedAt) || 0,
-        endedAt: Number(data.endedAt) || 0
+        endedAt: Number(data.endedAt) || 0,
+        durationSec: Number(data.durationSec) || 0,
+        endsAt: Number(data.endsAt) || 0
     };
     if (enqueteState.options.length) {
         enqueteDraftWords = enqueteState.options.map(option => option.word);

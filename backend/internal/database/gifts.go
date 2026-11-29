@@ -143,6 +143,36 @@ func (db *DB) ClearGifts(orgID string) (int64, error) {
 	return result.RowsAffected()
 }
 
+// GetSessionGifts returns all gifts recorded in one live session (live_id),
+// used to rehydrate per-session donor totals on reconnect/restart.
+func (db *DB) GetSessionGifts(liveID string) ([]model.Gift, error) {
+	liveID = strings.TrimSpace(liveID)
+	if liveID == "" {
+		return nil, model.ErrInvalidID
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	rows, err := db.query(
+		"SELECT id, live_name, uniqueId, nickname, gift_name, repeat_count, gift_type, timestamp FROM gifts WHERE live_id = ? ORDER BY id ASC",
+		liveID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query session gifts: %w", err)
+	}
+	defer closeRows(rows)
+
+	out := make([]model.Gift, 0)
+	for rows.Next() {
+		g, err := scanGift(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 // scanGift reads one gifts row into a model.Gift.
 func scanGift(rows *sql.Rows) (model.Gift, error) {
 	var g model.Gift

@@ -216,3 +216,29 @@ func TestSorteioStartWithoutLiveConflicts(t *testing.T) {
 		t.Fatalf("expected 409 without monitored live, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSorteioStartValidatesAndPersistsAudienceAndWeights(t *testing.T) {
+	srv, _ := newSorteioTestServer(t)
+
+	rec := doSorteioRequest(t, srv, http.MethodPost, "/api/sorteio/start", map[string]any{
+		"keyword":  "vip",
+		"audience": "invalid-mode",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid audience, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doSorteioRequest(t, srv, http.MethodPost, "/api/sorteio/start", map[string]any{
+		"keyword":           "vip",
+		"audience":          "followers",
+		"diamondsPerTicket": 100,
+		"maxTickets":        10,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	view := decodeSorteioView(t, rec)
+	if view.Audience != "followers" || view.DiamondsPerTicket != 100 || view.MaxTickets != 10 {
+		t.Fatalf("unexpected view rules: %#v", view)
+	}
+}

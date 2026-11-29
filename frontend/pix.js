@@ -473,6 +473,9 @@
             const tickets = await response.json();
             state.lastTickets = Array.isArray(tickets) ? tickets : [];
             renderTickets(state.lastTickets);
+            if (window.TLMAlerts && typeof window.TLMAlerts.onPixTicketsLoaded === 'function') {
+                window.TLMAlerts.onPixTicketsLoaded(state.lastTickets, { contactLabel, formatBRL });
+            }
         } catch (err) {
             console.error('[Pix] loadTickets', err);
         }

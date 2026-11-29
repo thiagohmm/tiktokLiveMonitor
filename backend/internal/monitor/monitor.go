@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 	"io"
 	"math"
@@ -63,13 +64,14 @@ type QuestionEntry struct {
 }
 
 type GiftPayload struct {
-	GiftName    string `json:"giftName"`
-	UniqueID    string `json:"uniqueId"`
-	Nickname    string `json:"nickname"`
-	RepeatCount int    `json:"repeatCount"`
-	RepeatEnd   bool   `json:"repeatEnd"`
-	GiftType    int    `json:"giftType"`
-	IsFollower  *bool  `json:"isFollower"`
+	GiftName        string `json:"giftName"`
+	UniqueID        string `json:"uniqueId"`
+	Nickname        string `json:"nickname"`
+	RepeatCount     int    `json:"repeatCount"`
+	RepeatEnd       bool   `json:"repeatEnd"`
+	GiftType        int    `json:"giftType"`
+	IsFollower      *bool  `json:"isFollower"`
+	StreakStartedAt int64  `json:"streakStartedAt,omitempty"`
 }
 
 type Settings struct {
@@ -85,6 +87,12 @@ type Settings struct {
 	// SorteioKeyword is the chat keyword whose commenters join the live
 	// raffle (empty disables collection; matching is accent/case-insensitive).
 	SorteioKeyword string `json:"sorteioKeyword,omitempty"`
+	// SorteioAudience filters automatic chat raffle entry: "all" (default), "followers", "gifters".
+	SorteioAudience string `json:"sorteioAudience,omitempty"`
+	// SorteioDiamondsPerTicket grants +1 ticket per N diamonds in the session (0 = 1 flat ticket).
+	SorteioDiamondsPerTicket int `json:"sorteioDiamondsPerTicket,omitempty"`
+	// SorteioMaxTickets caps total tickets per participant when weighted (default 20).
+	SorteioMaxTickets int `json:"sorteioMaxTickets,omitempty"`
 }
 
 type State struct {
@@ -161,19 +169,30 @@ type Monitor struct {
 	sorteioActive       bool
 	sorteioParticipants map[string]SorteioParticipant
 	sorteioWinners      []SorteioParticipant
+	sessionFollowers    map[string]bool
+	sessionDiamonds     map[string]int
 
 	// Enquete ao vivo: palavras-alvo + voto travado por usuário (ver enquete.go).
-	enqueteActive    bool
-	enqueteQuestion  string
-	enqueteOptions   []enqueteOption
-	enqueteIndex     map[string]int
-	enqueteVoters    map[string]struct{}
-	enqueteStartedAt int64
-	enqueteEndedAt   int64
+	enqueteActive      bool
+	enqueteQuestion    string
+	enqueteOptions     []enqueteOption
+	enqueteIndex       map[string]int
+	enqueteVoters      map[string]struct{}
+	enqueteStartedAt   int64
+	enqueteEndedAt     int64
+	enqueteDurationSec int
+	enqueteEndsAt      int64
+	enqueteTimer       *time.Timer
+	enqueteSeq         uint64
+
+	// Random Forest para correlação Presente↔Pergunta (lock-free na leitura).
+	rfForest           atomic.Pointer[correlationrf.Forest]
+	recentCorrelations map[string]storedCorrelation
+	recentCorrOrder    []string
 }
 
 func New() (*Monitor, error) {
-	return &Monitor{
+	m := &Monitor{
 		handlers:            make([]EventHandler, 0),
 		pinnedUsers:         make(map[string]bool),
 		processedPins:       make(map[string]bool),
@@ -182,8 +201,11 @@ func New() (*Monitor, error) {
 		reconnectKick:       make(chan struct{}, 1),
 		giftStreaks:         make(map[string]*giftStreak),
 		sorteioParticipants: make(map[string]SorteioParticipant),
+		sessionFollowers:    make(map[string]bool),
+		sessionDiamonds:     make(map[string]int),
 		enqueteIndex:        make(map[string]int),
 		enqueteVoters:       make(map[string]struct{}),
+		recentCorrelations:  make(map[string]storedCorrelation),
 		settings: Settings{
 			ModerationEnabled:    true,
 			LogLevel:             "info",
@@ -191,7 +213,25 @@ func New() (*Monitor, error) {
 			TargetGiftPriorities: map[string]bool{},
 			TargetGiftTags:       map[string]string{},
 		},
-	}, nil
+	}
+	m.rfForest.Store(correlationrf.DefaultSeedForest())
+	return m, nil
+}
+
+// SetCorrelationForest swaps the active Random Forest atomically without locking chat/gift paths.
+func (m *Monitor) SetCorrelationForest(f *correlationrf.Forest) {
+	if f == nil {
+		return
+	}
+	m.rfForest.Store(f)
+}
+
+// CorrelationForest returns the active Random Forest (seed fallback if unset).
+func (m *Monitor) CorrelationForest() *correlationrf.Forest {
+	if f := m.rfForest.Load(); f != nil {
+		return f
+	}
+	return correlationrf.DefaultSeedForest()
 }
 
 func (m *Monitor) OnEvent(handler EventHandler) {
@@ -219,15 +259,21 @@ func (m *Monitor) GetSettings() Settings {
 }
 
 func (m *Monitor) SetSettings(s Settings) {
+	s.SorteioAudience = NormalizeSorteioAudience(s.SorteioAudience)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	fmt.Printf("[Monitor] Updating settings: %+v\n", s)
 	for key := range m.targetGiftProgress {
 		if !slices.Contains(s.TargetGifts, key.target) || targetGiftQuantity(s, key.target) != targetGiftQuantity(m.settings, key.target) {
 			delete(m.targetGiftProgress, key)
 		}
 	}
+	weightsChanged := s.SorteioDiamondsPerTicket != m.settings.SorteioDiamondsPerTicket ||
+		s.SorteioMaxTickets != m.settings.SorteioMaxTickets
 	m.settings = s
+	if weightsChanged {
+		m.recalculateSorteioTicketsLocked()
+	}
+	m.mu.Unlock()
 }
 
 // SetRepo sets the repository used for loading today's data on connect.
@@ -292,6 +338,8 @@ func (m *Monitor) StartMonitoring(ctx context.Context, username string) error {
 	m.sorteioActive = false
 	m.sorteioParticipants = make(map[string]SorteioParticipant)
 	m.sorteioWinners = nil
+	m.sessionFollowers = make(map[string]bool)
+	m.sessionDiamonds = make(map[string]int)
 	m.resetEnqueteLocked()
 	for _, st := range m.giftStreaks {
 		if st.timer != nil {
@@ -314,6 +362,9 @@ func (m *Monitor) StartMonitoring(ctx context.Context, username string) error {
 // Close stops the supervisor and kills the bridge child process. It is meant
 // for full application shutdown so the node bridge is not orphaned.
 func (m *Monitor) Close() {
+	m.mu.Lock()
+	m.stopEnqueteTimerLocked()
+	m.mu.Unlock()
 	m.stopSupervisor()
 	m.stopBridge()
 	m.endCurrentSession()
@@ -323,6 +374,7 @@ func (m *Monitor) StopMonitoring() {
 	m.mu.Lock()
 	m.userStopped = true
 	m.connected = false
+	m.stopEnqueteTimerLocked()
 	m.mu.Unlock()
 	m.stopSupervisor()
 

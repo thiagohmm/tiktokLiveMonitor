@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newEnqueteMonitor(t *testing.T) (*Monitor, *[]capturedEvent) {
@@ -307,4 +308,71 @@ func itoaTest(n int) string {
 		n /= 10
 	}
 	return string(digits)
+}
+
+func TestEnqueteDurationValidationAndAutoExpiry(t *testing.T) {
+	prevUnit := enqueteTickUnit.Swap(time.Millisecond.Nanoseconds())
+	defer enqueteTickUnit.Store(prevUnit)
+
+	m, events := newEnqueteMonitor(t)
+
+	for _, bad := range []int{-5, 1, 9, 3601} {
+		if _, err := m.StartEnquete("Teste", []string{"sim", "não"}, bad); !errors.Is(err, ErrEnqueteInvalidDuration) {
+			t.Fatalf("duration=%d: expected ErrEnqueteInvalidDuration, got %v", bad, err)
+		}
+	}
+
+	state, err := m.StartEnquete("Rápida?", []string{"sim", "não"}, 25)
+	if err != nil {
+		t.Fatalf("start with timer: %v", err)
+	}
+	if state.DurationSec != 25 || state.EndsAt <= state.StartedAt {
+		t.Fatalf("expected durationSec=25 and endsAt>startedAt, got %#v", state)
+	}
+	comentar(m, "u1", "Ana", "sim")
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && m.EnqueteSnapshot().Active {
+		time.Sleep(5 * time.Millisecond)
+	}
+	final := m.EnqueteSnapshot()
+	if final.Active {
+		t.Fatal("expected poll to auto-close when timer expired")
+	}
+	if final.Winner != "sim" || final.EndedAt == 0 {
+		t.Fatalf("expected winner 'sim' and endedAt>0, got %#v", final)
+	}
+
+	hasResultEvent := false
+	for _, ev := range *events {
+		if ev.eventType == EventEnqueteResult {
+			hasResultEvent = true
+			break
+		}
+	}
+	if !hasResultEvent {
+		t.Fatal("expected EventEnqueteResult emitted on auto-expiry")
+	}
+}
+
+func TestEnqueteStaleTimerDoesNotCloseNewPoll(t *testing.T) {
+	prevUnit := enqueteTickUnit.Swap(time.Millisecond.Nanoseconds())
+	defer enqueteTickUnit.Store(prevUnit)
+
+	m, _ := newEnqueteMonitor(t)
+
+	if _, err := m.StartEnquete("Primeira", []string{"sim", "não"}, 20); err != nil {
+		t.Fatalf("start 1: %v", err)
+	}
+	m.ResetEnquete()
+
+	if _, err := m.StartEnquete("Segunda", []string{"azul", "verde"}, 0); err != nil {
+		t.Fatalf("start 2: %v", err)
+	}
+	time.Sleep(45 * time.Millisecond)
+
+	if !m.EnqueteSnapshot().Active {
+		t.Fatal("stale timer from first poll must not close second poll")
+	}
+	m.ResetEnquete()
 }

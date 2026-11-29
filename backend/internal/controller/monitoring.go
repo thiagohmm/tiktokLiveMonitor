@@ -172,7 +172,7 @@ func (c *AppController) DetachMonitoring(orgID, userID, username string) []strin
 
 	for live, watchers := range remaining {
 		if watchers == 0 {
-			c.monitorManager.StopMonitoring(orgID, live)
+			c.StopMonitoringLive(orgID, live)
 		}
 	}
 
@@ -200,7 +200,7 @@ func (c *AppController) StopOrgMonitoring(orgID string) {
 		return
 	}
 	c.attachments.DropOrg(orgID)
-	c.monitorManager.StopMonitoring(orgID, "")
+	c.StopMonitoringLive(orgID, "")
 }
 
 // DropOrg forgets every watcher of the organization.

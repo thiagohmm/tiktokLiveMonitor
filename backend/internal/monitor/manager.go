@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 )
 
@@ -38,6 +39,7 @@ type Manager struct {
 	operationMu     sync.Mutex
 	monitors        map[liveKey]*Monitor
 	questionHistory map[liveKey]*questionHistory
+	orgForests      map[string]*correlationrf.Forest
 	repo            model.Repository
 	max             int
 	eventHandler    EventHandler
@@ -56,7 +58,13 @@ func NewManager(repo model.Repository, maxMonitors int) *Manager {
 	if maxMonitors < 1 {
 		maxMonitors = defaultMaxMonitors
 	}
-	return &Manager{monitors: make(map[liveKey]*Monitor), questionHistory: make(map[liveKey]*questionHistory), repo: repo, max: maxMonitors}
+	return &Manager{
+		monitors:        make(map[liveKey]*Monitor),
+		questionHistory: make(map[liveKey]*questionHistory),
+		orgForests:      make(map[string]*correlationrf.Forest),
+		repo:            repo,
+		max:             maxMonitors,
+	}
 }
 
 // StartMonitoring creates or reconnects the monitor of orgID for username.
@@ -99,6 +107,9 @@ func (m *Manager) StartMonitoring(ctx context.Context, orgID, username string, s
 	monitor.SetRepo(m.repo)
 	monitor.SetOrgID(orgID)
 	monitor.SetSettings(settings)
+	if f := m.orgForests[orgID]; f != nil {
+		monitor.SetCorrelationForest(f)
+	}
 	monitor.OnEvent(func(eventType string, data EventData) {
 		payload := cloneEventData(data)
 		payload["liveName"] = username
@@ -327,13 +338,13 @@ func (m *Manager) EnqueteState(orgID, live string) (EnqueteState, error) {
 	return monitor.EnqueteSnapshot(), nil
 }
 
-// StartEnquete opens a poll with the given target words and returns the snapshot.
-func (m *Manager) StartEnquete(orgID, live, question string, words []string) (EnqueteState, error) {
+// StartEnquete opens a poll with the given target words (and optional durationSec) and returns the snapshot.
+func (m *Manager) StartEnquete(orgID, live, question string, words []string, durationSec ...int) (EnqueteState, error) {
 	monitor, err := m.monitorFor(orgID, live)
 	if err != nil {
 		return EnqueteState{}, err
 	}
-	return monitor.StartEnquete(question, words)
+	return monitor.StartEnquete(question, words, durationSec...)
 }
 
 // StopEnquete closes voting (votes are kept) and returns the snapshot.
@@ -403,6 +414,10 @@ func (m *Manager) AttachMonitorForTest(orgID, live string) (*Monitor, error) {
 	mon.SetRepo(m.repo)
 	mon.SetOrgID(orgID)
 	mon.SetCurrentLive(live)
+	m.mu.Lock()
+	if f := m.orgForests[orgID]; f != nil {
+		mon.SetCorrelationForest(f)
+	}
 	mon.OnEvent(func(eventType string, data EventData) {
 		payload := cloneEventData(data)
 		payload["liveName"] = live
@@ -412,11 +427,69 @@ func (m *Manager) AttachMonitorForTest(orgID, live string) (*Monitor, error) {
 		}
 		m.emit(eventType, payload)
 	})
-	m.mu.Lock()
 	m.monitors[liveKey{org: orgID, live: live}] = mon
 	delete(m.questionHistory, liveKey{org: orgID, live: live})
 	m.mu.Unlock()
 	return mon, nil
+}
+
+// SetOrgCorrelationForest binds a trained Random Forest to an organization so
+// both active monitors and any future lives connected by that organization use it.
+func (m *Manager) SetOrgCorrelationForest(orgID string, f *correlationrf.Forest) {
+	orgID = strings.TrimSpace(orgID)
+	if orgID == "" || f == nil {
+		return
+	}
+	m.mu.Lock()
+	m.orgForests[orgID] = f
+	active := make([]*Monitor, 0, 2)
+	for key, mon := range m.monitors {
+		if key.org == orgID {
+			active = append(active, mon)
+		}
+	}
+	m.mu.Unlock()
+	for _, mon := range active {
+		mon.SetCorrelationForest(f)
+	}
+}
+
+// BuildCorrelationFeedback locates the correlationId in the specified live (or
+// any active live of orgID when live is empty) and builds zero-PII samples.
+func (m *Manager) BuildCorrelationFeedback(orgID, live, correlationID, action string, selectedSlot int) (CorrelationFeedbackOutcome, string, error) {
+	orgID = strings.TrimSpace(orgID)
+	live = normalizeLiveName(live)
+	m.mu.RLock()
+	candidates := make([]struct {
+		live string
+		mon  *Monitor
+	}, 0, 2)
+	for key, mon := range m.monitors {
+		if key.org != orgID {
+			continue
+		}
+		if live != "" && key.live != live {
+			continue
+		}
+		candidates = append(candidates, struct {
+			live string
+			mon  *Monitor
+		}{live: key.live, mon: mon})
+	}
+	m.mu.RUnlock()
+
+	if len(candidates) == 0 {
+		return CorrelationFeedbackOutcome{}, "", ErrLiveNotMonitored
+	}
+	var lastErr error
+	for _, entry := range candidates {
+		out, err := entry.mon.BuildFeedbackSamples(correlationID, action, selectedSlot)
+		if err == nil {
+			return out, entry.live, nil
+		}
+		lastErr = err
+	}
+	return CorrelationFeedbackOutcome{}, "", lastErr
 }
 
 func (m *Manager) emit(eventType string, data EventData) {

@@ -137,17 +137,37 @@ func (m *Monitor) loadSessionData(liveID string) {
 	sessionAnomalies, err := repo.GetSessionAnomalyLogs(liveID)
 	if err != nil {
 		log.Printf("[Monitor] Error loading session anomaly logs: %v", err)
-		return
+	} else if len(sessionAnomalies) > 0 {
+		m.mu.Lock()
+		for _, al := range sessionAnomalies {
+			if al.UniqueID != "" {
+				m.pinnedUsers[normalizeID(al.UniqueID)] = true
+			}
+		}
+		m.mu.Unlock()
+		log.Printf("[Monitor] Restored %d pinned users from session %s", len(sessionAnomalies), liveID)
 	}
-	if len(sessionAnomalies) == 0 {
-		return
-	}
-	m.mu.Lock()
-	for _, al := range sessionAnomalies {
-		if al.UniqueID != "" {
-			m.pinnedUsers[normalizeID(al.UniqueID)] = true
+
+	if giftReader, ok := repo.(interface {
+		GetSessionGifts(liveID string) ([]model.Gift, error)
+	}); ok {
+		if sessionGifts, err := giftReader.GetSessionGifts(liveID); err != nil {
+			log.Printf("[Monitor] Error loading session gifts: %v", err)
+		} else if len(sessionGifts) > 0 {
+			m.mu.Lock()
+			for _, g := range sessionGifts {
+				uid := normalizeID(g.UniqueID)
+				if uid == "" {
+					continue
+				}
+				qty := g.RepeatCount
+				if qty < 1 {
+					qty = 1
+				}
+				m.sessionDiamonds[uid] += qty * model.GiftValue(g.GiftName)
+			}
+			m.recalculateSorteioTicketsLocked()
+			m.mu.Unlock()
 		}
 	}
-	m.mu.Unlock()
-	log.Printf("[Monitor] Restored %d pinned users from session %s", len(sessionAnomalies), liveID)
 }
