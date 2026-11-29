@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 const script = [
-    section('const GIFT_TRANSLATIONS =', 'function ensureBrowserChart('),
+    section('const GIFT_TRANSLATIONS =', 'const usernameInput ='),
     section('function findTargetGiftRowByHistoryId(', 'async function loadTargetGiftHistoryFromApi('),
     section('function giftQueueSortKey(', 'function getTargetExpirationMinutes('),
     section('function addCorrelationMessageToList(', 'async function loadInitialState('),
