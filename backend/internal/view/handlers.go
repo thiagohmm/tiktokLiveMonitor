@@ -96,6 +96,10 @@ func (s *HTTPServer) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			settings.TargetGiftTags[target] = trimmed
 		}
+		if settings.TargetExpirationMinutes < 0 || settings.TargetExpirationMinutes > 43200 {
+			writeError(w, http.StatusBadRequest, "O tempo de expiração deve estar entre 0 e 43200 minutos.")
+			return
+		}
 		if len(settings.TargetGifts) > maxTargetGifts {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("No máximo %d presentes alvo.", maxTargetGifts))
 			return

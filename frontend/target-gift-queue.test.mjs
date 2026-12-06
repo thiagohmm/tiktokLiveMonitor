@@ -175,3 +175,34 @@ test('shows the gift tag badge alongside priority and next chips', () => {
     assert.equal(first.querySelector('.priority-badge').textContent, '⚡ Fura fila');
     assert.equal(first.querySelector('.queue-head-chip').textContent, 'Próximo');
 });
+
+test('expiration set to 0 never removes rows and cancels existing auto-remove timers', () => {
+    const { context, add, rows } = setup();
+    let scheduled = 0;
+    let cleared = 0;
+    let answeredCalls = 0;
+    context.setTimeout = () => ++scheduled;
+    context.clearTimeout = () => { cleared++; };
+    context.markTargetGiftAnswered = () => { answeredCalls++; };
+
+    // Com 4 min (padrão), agenda o timer normalmente.
+    add(10, { receivedAt: new Date(Date.now() - 600000).toISOString() });
+    // Como recebeu há 10 min e expira em 4 min, a linha antiga já teria sido removida se fromHistory=true.
+    // Testando com 0 minutos: mesmo uma linha muito antiga permanece na tabela sem timer nem auto-resposta.
+    context.getTargetExpirationMs = () => 0;
+    scheduled = 0;
+    answeredCalls = 0;
+    add(11, { receivedAt: new Date(Date.now() - 3600000).toISOString() });
+    assert.equal(rows().some(r => r.dataset.historyId === '11'), true);
+    assert.equal(scheduled, 0);
+    assert.equal(answeredCalls, 0);
+
+    // Se havia um timer ativo e o usuário mudar para 0, o timer existente é cancelado.
+    context.getTargetExpirationMs = () => 240000;
+    add(12, { receivedAt: new Date().toISOString() });
+    assert.equal(scheduled, 1);
+    context.getTargetExpirationMs = () => 0;
+    context.startAutoRemoveTimer('ana', 'Rosa', rows().find(r => r.dataset.historyId === '12'), { refreshStart: false });
+    assert.equal(cleared >= 1, true);
+    assert.equal(rows().some(r => r.dataset.historyId === '12'), true);
+});

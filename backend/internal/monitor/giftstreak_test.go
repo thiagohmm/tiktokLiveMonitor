@@ -144,3 +144,81 @@ func TestSingleGiftWithRepeatEndEmitsImmediately(t *testing.T) {
 		t.Fatalf("presente liquidado deve ser emitido na hora, got %d", n)
 	}
 }
+
+func TestNewGiftWithinKeepWindowAfterTimeoutIsNotSwallowed(t *testing.T) {
+	withFastStreakTimeout(t)
+	m, _ := New()
+	m.SetSettings(Settings{TargetGifts: []string{"Soccer Ball"}})
+	col := &giftCollector{}
+	m.OnEvent(col.handler)
+
+	// 1º envio sem repeatEnd=true -> liquida por timeout com groupId g1.
+	m.handleBridgeEvent(EventAnyGift, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g1", "repeatCount": float64(1), "repeatEnd": false,
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if n, target := col.counts(); n == 1 && target == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("1º streak não foi liquidado pelo timeout")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Final atrasado do MESMO groupId g1 deve continuar suprimido.
+	m.handleBridgeEvent(EventAnyGift, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g1", "repeatCount": float64(1), "repeatEnd": true,
+	})
+	m.handleBridgeEvent(EventGiftUser, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g1", "repeatCount": float64(1), "repeatEnd": true,
+	})
+	if n, target := col.counts(); n != 1 || target != 1 {
+		t.Fatalf("final atrasado do mesmo groupId deve ser suprimido, got %d/%d", n, target)
+	}
+
+	// 2º envio REAL do mesmo usuário dentro da janela de 90s (groupId g2) DEVE entrar na fila!
+	m.handleBridgeEvent(EventAnyGift, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g2", "repeatCount": float64(1), "repeatEnd": true,
+	})
+	m.handleBridgeEvent(EventGiftUser, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g2", "repeatCount": float64(1), "repeatEnd": true,
+	})
+	if n, target := col.counts(); n != 2 || target != 2 {
+		t.Fatalf("2º presente real com novo groupId não pode ser engolido, got %d/%d", n, target)
+	}
+}
+
+func TestFlushPendingGiftStreaksOnClose(t *testing.T) {
+	oldSettle, oldKeep := giftStreakSettleTimeout.Load(), giftStreakKeepAfterSettle.Load()
+	giftStreakSettleTimeout.Store((30 * time.Second).Nanoseconds())
+	giftStreakKeepAfterSettle.Store(time.Hour.Nanoseconds())
+	t.Cleanup(func() {
+		giftStreakSettleTimeout.Store(oldSettle)
+		giftStreakKeepAfterSettle.Store(oldKeep)
+	})
+
+	m, _ := New()
+	m.SetSettings(Settings{TargetGifts: []string{"Soccer Ball"}})
+	col := &giftCollector{}
+	m.OnEvent(col.handler)
+
+	m.handleBridgeEvent(EventAnyGift, EventData{
+		"uniqueId": "thiago", "giftId": "9001", "giftName": "Soccer Ball",
+		"groupId": "g-close", "repeatCount": float64(1), "repeatEnd": false,
+	})
+	if n, target := col.counts(); n != 0 || target != 0 {
+		t.Fatalf("não deveria ter liquidado antes do Close, got %d/%d", n, target)
+	}
+
+	m.Close()
+	if n, target := col.counts(); n != 1 || target != 1 {
+		t.Fatalf("Close deve liquidar streaks pendentes antes de encerrar, got %d/%d", n, target)
+	}
+}

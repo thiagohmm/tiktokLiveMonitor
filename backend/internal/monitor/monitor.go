@@ -84,6 +84,8 @@ type Settings struct {
 	TargetGiftPriorities map[string]bool `json:"targetGiftPriorities,omitempty"`
 	// TargetGiftTags is a free label per target gift type, shown in the "Fila" column.
 	TargetGiftTags map[string]string `json:"targetGiftTags,omitempty"`
+	// TargetExpirationMinutes removes unanswered target gifts after N minutes (0 = never).
+	TargetExpirationMinutes int `json:"targetExpirationMinutes"`
 	// SorteioKeyword is the chat keyword whose commenters join the live
 	// raffle (empty disables collection; matching is accent/case-insensitive).
 	SorteioKeyword string `json:"sorteioKeyword,omitempty"`
@@ -365,6 +367,7 @@ func (m *Monitor) Close() {
 	m.mu.Lock()
 	m.stopEnqueteTimerLocked()
 	m.mu.Unlock()
+	m.flushPendingGiftStreaks()
 	m.stopSupervisor()
 	m.stopBridge()
 	m.endCurrentSession()
@@ -376,6 +379,7 @@ func (m *Monitor) StopMonitoring() {
 	m.connected = false
 	m.stopEnqueteTimerLocked()
 	m.mu.Unlock()
+	m.flushPendingGiftStreaks()
 	m.stopSupervisor()
 
 	m.mu.Lock()

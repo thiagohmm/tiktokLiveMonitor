@@ -349,7 +349,7 @@ function firstNonEmptyString(...values) {
     return '';
 }
 
-function resolveGiftName(data) {
+function resolveRawGiftName(data) {
     const fromPayload = firstNonEmptyString(
         data.giftDetails?.giftName,
         data.giftDetails?.name,
@@ -361,16 +361,23 @@ function resolveGiftName(data) {
         data.gift?.giftName,
         data.gift?.name
     );
-    if (fromPayload) return translateGiftName(fromPayload);
+    if (fromPayload) return fromPayload;
     const giftId = data.giftId ?? data.gift?.gift_id ?? data.gift?.giftId;
     if (giftId != null && availableGiftsById.has(Number(giftId))) {
-        return translateGiftName(availableGiftsById.get(Number(giftId)));
+        return availableGiftsById.get(Number(giftId));
     }
+    return '';
+}
+
+function resolveGiftName(data) {
+    const raw = resolveRawGiftName(data);
+    if (raw) return translateGiftName(raw);
+    const giftId = data.giftId ?? data.gift?.gift_id ?? data.gift?.giftId;
     return giftId != null && String(giftId) !== '' ? `Presente ${giftId}` : 'Presente';
 }
 
 function resolveGiftType(data) {
-    const value = data.giftDetails?.giftType ?? data.giftType ?? data.gift?.gift_type ?? 0;
+    const value = data.giftDetails?.giftType ?? data.giftDetails?.type ?? data.giftType ?? data.gift?.gift_type ?? data.gift?.type ?? 0;
     const n = Number(value);
     return Number.isFinite(n) ? n : 0;
 }
@@ -432,14 +439,19 @@ async function doConnect(username) {
             const giftType = resolveGiftType(data);
             const repeatEnd = asBool(data.repeatEnd ?? data.repeat_end, true);
             const repeatCount = Number(data.repeatCount ?? data.repeat_count ?? 1) || 1;
+            const rawGiftName = resolveRawGiftName(data);
             const giftName = resolveGiftName(data);
             const giftId = data.giftId ?? data.gift?.gift_id ?? data.gift?.giftId ?? null;
+            const rawGroupId = data.groupId ?? data.group_id ?? null;
+            const groupId = rawGroupId != null && String(rawGroupId).trim() !== '' ? String(rawGroupId) : null;
 
             const payload = {
                 uniqueId: user.uniqueId || String(data.userId || ''),
                 nickname: user.nickname || user.uniqueId || String(data.userId || 'Nao identificado'),
                 giftName,
+                rawGiftName: rawGiftName || null,
                 giftId,
+                groupId,
                 repeatCount,
                 repeatEnd,
                 giftType,

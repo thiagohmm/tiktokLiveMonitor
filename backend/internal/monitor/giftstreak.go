@@ -23,17 +23,39 @@ var (
 )
 
 func init() {
-	giftStreakSettleTimeout.Store((20 * time.Second).Nanoseconds())
+	giftStreakSettleTimeout.Store((8 * time.Second).Nanoseconds())
 	giftStreakKeepAfterSettle.Store((90 * time.Second).Nanoseconds())
 }
 
 type giftStreak struct {
 	data           EventData
+	groupID        string
 	lastCount      int
 	startedAt      int64
 	finalSeen      bool
 	settledEmitted bool
 	timer          *time.Timer
+}
+
+func giftStreakGroupID(data EventData) string {
+	return strings.TrimSpace(asString(data["groupId"]))
+}
+
+// isLateDuplicateOfSettled distinguishes a delayed packet from an already
+// timeout-settled streak from a brand new gift sent by the same user within
+// the 90s suppression window.
+func isLateDuplicateOfSettled(st *giftStreak, data EventData, count int) bool {
+	if st == nil || !st.settledEmitted {
+		return false
+	}
+	incomingGroup := giftStreakGroupID(data)
+	if st.groupID != "" && incomingGroup != "" {
+		return incomingGroup == st.groupID
+	}
+	if !truthy(data["repeatEnd"]) {
+		return count > st.lastCount
+	}
+	return count >= st.lastCount
 }
 
 func giftStreakKey(data EventData) string {
@@ -53,20 +75,28 @@ func (m *Monitor) handleGiftReceived(data EventData) {
 	if count < 1 {
 		count = 1
 	}
+	if strings.HasPrefix(asString(data["giftName"]), "Presente ") {
+		log.Printf("[Monitor] Presente sem nome no catálogo (fallback): gift=%v giftId=%v", data["giftName"], data["giftId"])
+	}
 	key := giftStreakKey(data)
+	incomingGroup := giftStreakGroupID(data)
 	now := time.Now().UnixMilli()
 
 	m.mu.Lock()
 	st := m.giftStreaks[key]
+	if st != nil && st.settledEmitted {
+		if isLateDuplicateOfSettled(st, data, count) {
+			m.mu.Unlock()
+			log.Printf("[Monitor] Final/evento atrasado suprimido após timeout: gift=%v count=%d groupId=%q", data["giftName"], count, incomingGroup)
+			return
+		}
+		// Novo presente real do mesmo usuário dentro da janela de 90s.
+		delete(m.giftStreaks, key)
+		st = nil
+	}
 	if truthy(data["repeatEnd"]) {
 		var startedAt int64
-		if st != nil {
-			if st.settledEmitted {
-				// Final chegou depois da liquidação por timeout: suprimir
-				// para não gravar o mesmo streak duas vezes.
-				m.mu.Unlock()
-				return
-			}
+		if st != nil && (st.groupID == "" || incomingGroup == "" || st.groupID == incomingGroup) {
 			startedAt = st.startedAt
 			st.finalSeen = true
 			if st.timer != nil {
@@ -94,13 +124,15 @@ func (m *Monitor) handleGiftReceived(data EventData) {
 		m.emit(EventAnyGift, settled)
 		return
 	}
-	if st != nil && st.settledEmitted {
-		m.mu.Unlock()
-		return
-	}
-	if st == nil || st.finalSeen {
-		st = &giftStreak{startedAt: now}
+	if st == nil || st.finalSeen || (st.groupID != "" && incomingGroup != "" && st.groupID != incomingGroup) {
+		if st != nil && st.timer != nil {
+			st.timer.Stop()
+		}
+		st = &giftStreak{startedAt: now, groupID: incomingGroup}
 		m.giftStreaks[key] = st
+	}
+	if st.groupID == "" && incomingGroup != "" {
+		st.groupID = incomingGroup
 	}
 	if count > st.lastCount {
 		st.lastCount = count
@@ -191,20 +223,44 @@ func (m *Monitor) recordSessionGiftDiamonds(data EventData, repeatCount int) {
 	}
 }
 
+// flushPendingGiftStreaks settles any in-flight streaks immediately before the
+// monitor disconnects or closes so gifts awaiting repeatEnd are not lost.
+func (m *Monitor) flushPendingGiftStreaks() {
+	m.mu.Lock()
+	keys := make([]string, 0, len(m.giftStreaks))
+	for key, st := range m.giftStreaks {
+		if st != nil && !st.settledEmitted && !st.finalSeen {
+			if st.timer != nil {
+				st.timer.Stop()
+				st.timer = nil
+			}
+			keys = append(keys, key)
+		}
+	}
+	m.mu.Unlock()
+	for _, key := range keys {
+		m.settleGiftStreak(key)
+	}
+}
+
 // handleSettledGiftUser processa "new-gift-user" (evento final do bridge).
 // Se o streak já foi liquidado por timeout, o fluxo de presente-alvo já
 // rodou e o evento é suprimido.
 func (m *Monitor) handleSettledGiftUser(data EventData) {
 	key := giftStreakKey(data)
+	count, _ := toInt(data["repeatCount"])
+	if count < 1 {
+		count = 1
+	}
 	m.mu.Lock()
 	st := m.giftStreaks[key]
 	var startedAt int64
 	if st != nil {
 		startedAt = st.startedAt
 	}
-	settled := st != nil && st.settledEmitted
+	suppressed := isLateDuplicateOfSettled(st, data, count)
 	m.mu.Unlock()
-	if settled {
+	if suppressed {
 		return
 	}
 	if startedAt > 0 {

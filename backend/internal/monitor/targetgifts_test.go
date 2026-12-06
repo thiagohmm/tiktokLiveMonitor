@@ -183,3 +183,88 @@ func TestTargetGiftPriorityFlag(t *testing.T) {
 		t.Fatalf("Dino (normal): isPriority = %v, want false", got)
 	}
 }
+
+func TestTargetGiftMatchesAccentsAndBilingualAliases(t *testing.T) {
+	cases := []struct {
+		target string
+		gift   string
+		want   bool
+	}{
+		{"Soccer Ball", "Bola de Futebol", true},
+		{"Bola de Futebol", "Soccer Ball", true},
+		{"Soccer", "Futebol", true},
+		{"Football", "Futebol Americano", true},
+		{"League Ball", "Bola da Liga", true},
+		{"Rose", "Rosa", true},
+		{"Rosa", "Rose", true},
+		{"Coração", "Coracao", true},
+		{"Coracao", "Coração", true},
+		{"Finger Heart", "Coração de Dedo", true},
+		{"Óculos de Sol", "Oculos de Sol", true},
+		{"Galáxia", "Galaxy", true},
+		{"Doughnut", "Rosquinha", true},
+		{"Bouquet Flower", "Buquê de Flores", true},
+		{"Soccer Ball", "Rosa", false},
+	}
+	for _, tc := range cases {
+		if got := matchesTargetGift(tc.gift, tc.target); got != tc.want {
+			t.Errorf("matchesTargetGift(%q, %q) = %v, want %v", tc.gift, tc.target, got, tc.want)
+		}
+	}
+}
+
+func TestTargetGiftExactMatchBeatsEarlierSubstringTarget(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetSettings(Settings{
+		TargetGifts:          []string{"Coração", "Coração de Dedo"},
+		TargetGiftQuantities: map[string]int{"Coração": 5, "Coração de Dedo": 1},
+		TargetGiftPriorities: map[string]bool{"Coração de Dedo": true},
+	})
+	collector := &giftCollector{}
+	m.OnEvent(collector.handler)
+
+	// "Coração de Dedo" deve casar com o alvo exato (qtd=1, fura fila), não com "Coração" (qtd=5).
+	m.handleTargetGift(EventData{
+		"uniqueId":    "thiago",
+		"giftName":    "Coração de Dedo",
+		"rawGiftName": "Finger Heart",
+		"repeatCount": 1,
+		"repeatEnd":   true,
+	})
+
+	collector.mu.Lock()
+	defer collector.mu.Unlock()
+	if len(collector.target) != 1 {
+		t.Fatalf("esperava 1 evento na fila para Coração de Dedo, got %d", len(collector.target))
+	}
+	if got := collector.target[0]["isPriority"]; got != true {
+		t.Fatalf("esperava isPriority=true do alvo exato, got %v", got)
+	}
+}
+
+func TestTargetGiftUsesRawGiftNameFallback(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetSettings(Settings{
+		TargetGifts:          []string{"Soccer Ball"},
+		TargetGiftQuantities: map[string]int{"Soccer Ball": 1},
+	})
+	collector := &giftCollector{}
+	m.OnEvent(collector.handler)
+
+	m.handleTargetGift(EventData{
+		"uniqueId":    "thiago",
+		"giftName":    "Bola de Futebol",
+		"rawGiftName": "Soccer Ball",
+		"repeatCount": 1,
+		"repeatEnd":   true,
+	})
+	if _, target := collector.counts(); target != 1 {
+		t.Fatalf("esperava 1 evento na fila via rawGiftName/alias, got %d", target)
+	}
+}

@@ -2098,7 +2098,7 @@
     </style>
 <style>
 .read-only #pixComposer,.read-only #pixValueRows button,.read-only .chip-tag-btn,.read-only .owner-control,.read-only #connectBtn,.read-only #disconnectBtn,.read-only #addTargetGiftBtn,.read-only #clearHistoryBtn,.read-only .action-btn,.read-only .priority-toggle,.read-only .target-gift-tag-btn,.read-only .target-gift-remove-btn,.read-only #pixClaimBtn,.read-only #pixAnswerBtn,.read-only #pixSaveValuesBtn,.read-only #pixAddValueBtn,.read-only #pixConnectBtn,.read-only #pixDisconnectBtn,.read-only #enqueteToggleBtn,.read-only #enqueteResetBtn,.read-only #enqueteAddWordBtn,.read-only #sorteioSaveKeywordBtn,.read-only #sorteioToggleBtn,.read-only #sorteioAddBtn,.read-only #sorteioDrawBtn,.read-only #sorteioResetBtn,.read-only .sorteio-remove-btn,.read-only .corr-feedback-bar,.read-only .corr-alt-list {display:none!important}
-.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #username,.read-only #targetGiftSelect,.read-only #availableGiftSelect,.read-only #targetGiftQuantity,.read-only #targetGiftTag,.read-only #pixValuesForm input,.read-only #enqueteQuestionInput,.read-only #enqueteWordInput,.read-only #enqueteDurationSelect,.read-only #sorteioKeywordInput,.read-only #sorteioAudienceSelect,.read-only #sorteioDiamondsInput,.read-only #sorteioAddInput,.read-only #sorteioWinnersInput,.read-only .ss-wrap:not(:has(#alertsTargetScopeSelect)) {pointer-events:none;opacity:.6}
+.read-only .target-gift-chip,.read-only #pixValueRows input,.read-only #username,.read-only #targetGiftSelect,.read-only #availableGiftSelect,.read-only #targetGiftQuantity,.read-only #targetGiftTag,.read-only #targetExpirationMinutes,.read-only #pixValuesForm input,.read-only #enqueteQuestionInput,.read-only #enqueteWordInput,.read-only #enqueteDurationSelect,.read-only #sorteioKeywordInput,.read-only #sorteioAudienceSelect,.read-only #sorteioDiamondsInput,.read-only #sorteioAddInput,.read-only #sorteioWinnersInput,.read-only .ss-wrap:not(:has(#alertsTargetScopeSelect)) {pointer-events:none;opacity:.6}
 </style>
 </head>
 <body>
@@ -2290,10 +2290,11 @@
                 </div>
                 <div class="target-gifts-secondary">
                     <button id="targetGiftHistoryBtn" class="small-btn" type="button">Histórico</button>
-                    <label class="expiration-control">
+                    <label class="expiration-control" title="0 = não expira automaticamente">
                         Expirar em (min)
-                        <input type="number" id="targetExpirationMinutes" min="1" step="1" value="4">
+                        <input type="number" id="targetExpirationMinutes" min="0" step="1" value="0" title="0 = não expira automaticamente">
                     </label>
+                    <button id="saveTargetExpirationBtn" class="small-btn owner-control" type="button" title="Salvar tempo de expiração para toda a equipe">Salvar</button>
                 </div>
             </div>
         </div>
@@ -2553,7 +2554,7 @@
     <script src="/config.js?v=20260927-1"></script>
     <script src="/auth.js?v=20260927-1"></script>
     <script src="/alerts.js?v=20261128-1"></script>
-    <script src="/renderer.js?v=20261128-1"></script>
+    <script src="/renderer.js?v=20261206-1"></script>
     <script src="/pix.js?v=20261128-1"></script>
 </body>
 </html>

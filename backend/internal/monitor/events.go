@@ -199,18 +199,19 @@ func (m *Monitor) handleTargetGift(data EventData) {
 	if giftName == "" {
 		giftName = asString(data["name"])
 	}
+	rawGiftName := asString(data["rawGiftName"])
 	if !m.isGiftCountingSettlement(data) {
 		return
 	}
 	repeatCount, _ := toInt(data["repeatCount"])
-	qualified, isPinned := m.consumeTargetGift(uniqueID, giftName, repeatCount)
+	qualified, isPinned := m.consumeTargetGift(uniqueID, giftName, repeatCount, rawGiftName)
 	if !qualified {
 		return
 	}
 	data["isRed"] = isPinned
 	// "Fura fila" por tipo de presente: entradas criadas para este evento
 	// já nascem com is_priority=TRUE (priority_at = received_at).
-	data["isPriority"] = m.targetGiftPriority(giftName)
+	data["isPriority"] = m.targetGiftPriority(giftName, rawGiftName)
 
 	m.emit(EventGiftUser, data)
 

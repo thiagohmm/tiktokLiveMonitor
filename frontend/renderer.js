@@ -703,6 +703,7 @@ const pinnedCommentsTableBody = document.getElementById('pinnedCommentsTableBody
 const correlationMessagesTableBody = document.getElementById('correlationMessagesTableBody');
 const rankingTableBody = document.getElementById('rankingTableBody');
 const targetExpirationMinutesInput = document.getElementById('targetExpirationMinutes');
+const saveTargetExpirationBtn = document.getElementById('saveTargetExpirationBtn');
 const targetGiftHistoryBtn = document.getElementById('targetGiftHistoryBtn');
 const targetGiftsList = document.getElementById('targetGiftsList');
 const availableGiftSelect = document.getElementById('availableGiftSelect');
@@ -966,24 +967,66 @@ function createFollowerBadge(isFollower) {
 }
 
 // Formata uma data/hora no fuso de São Paulo (pt-BR).
-function formatSaoPauloDateTime(value) {
+function parseDateSafe(value) {
     if (value == null || value === '') {
-        return '—';
+        return null;
     }
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) {
-        return '—';
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value;
     }
-    return new Intl.DateTimeFormat('pt-BR', {
+    if (typeof value === 'number') {
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const raw = String(value).trim();
+    if (!raw) return null;
+    // Normaliza timestamps do Postgres ("2026-12-06 03:15:31+00" -> ISO com "T").
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') : raw;
+    const d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function saoPauloDateKey(date) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'America/Sao_Paulo',
-        day: '2-digit',
-        month: '2-digit',
         year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).formatToParts(date);
+    const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
+    return `${map.year}-${map.month}-${map.day}`;
+}
+
+// Formata datas de histórico de forma legível para humanos no fuso de São Paulo:
+// "Hoje às 00:45:12", "Ontem às 23:10:05" ou "04/12/2026 às 21:30:00".
+function formatSaoPauloDateTime(value) {
+    const date = parseDateSafe(value);
+    if (!date) {
+        return '—';
+    }
+    const time = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
         hour12: false
     }).format(date);
+    const now = new Date();
+    const targetKey = saoPauloDateKey(date);
+    if (targetKey === saoPauloDateKey(now)) {
+        return `Hoje às ${time}`;
+    }
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    if (targetKey === saoPauloDateKey(yesterday)) {
+        return `Ontem às ${time}`;
+    }
+    const day = new Intl.DateTimeFormat('pt-BR', {
+        timeZone: 'America/Sao_Paulo',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+    }).format(date);
+    return `${day} às ${time}`;
 }
 
 // Rótulo textual do status de resposta de um presente alvo.
@@ -1117,11 +1160,13 @@ async function renderGiftHistory() {
         meta.className = 'modal-item-meta';
 
         const received = document.createElement('span');
-        received.textContent = `Recebido: ${formatSaoPauloDateTime(item.receivedAt)} (SP)`;
+        received.textContent = `Recebido: ${formatSaoPauloDateTime(item.receivedAt)}`;
         meta.appendChild(received);
 
         const answered = document.createElement('span');
-        answered.textContent = `Respondido: ${formatSaoPauloDateTime(item.answeredAt)} (SP)`;
+        answered.textContent = item.answeredAt
+            ? `Respondido: ${formatSaoPauloDateTime(item.answeredAt)}`
+            : 'Respondido: Pendente';
         meta.appendChild(answered);
         row.appendChild(meta);
 
@@ -1157,7 +1202,7 @@ async function renderPinnedCommentHistory() {
         const meta = document.createElement('div');
         meta.className = 'modal-item-meta';
         const when = document.createElement('span');
-        when.textContent = `${formatSaoPauloDateTime(item.timestamp)} (SP)`;
+        when.textContent = formatSaoPauloDateTime(item.timestamp);
         meta.appendChild(when);
         row.appendChild(meta);
     }));
@@ -1230,11 +1275,13 @@ async function renderPixHistory() {
         }
 
         const received = document.createElement('span');
-        received.textContent = `Recebido: ${formatSaoPauloDateTime(ticket.receivedAt)} (SP)`;
+        received.textContent = `Recebido: ${formatSaoPauloDateTime(ticket.receivedAt)}`;
         meta.appendChild(received);
 
         const answered = document.createElement('span');
-        answered.textContent = `Respondido: ${formatSaoPauloDateTime(ticket.answeredAt)} (SP)`;
+        answered.textContent = ticket.answeredAt
+            ? `Respondido: ${formatSaoPauloDateTime(ticket.answeredAt)}`
+            : 'Respondido: Pendente';
         meta.appendChild(answered);
         row.appendChild(meta);
 
@@ -1464,7 +1511,7 @@ function renderProfile(profile) {
                 '<div style="font-size:0.8em;color:var(--text-muted);">' +
                 (live.messages != null ? escapeHtml(String(live.messages)) + ' mensagens, ' : '') +
                 (live.gifts != null ? escapeHtml(String(live.gifts)) + ' presentes. ' : '') +
-                ('Primeira: ' + escapeHtml(String(live.firstSeen || '—')) + ' • Última: ' + escapeHtml(String(live.lastSeen || '—'))) +
+                ('Primeira: ' + escapeHtml(formatSaoPauloDateTime(live.firstSeen)) + ' • Última: ' + escapeHtml(formatSaoPauloDateTime(live.lastSeen))) +
                 '</div>';
             profileModalBody.appendChild(row);
         });
@@ -1502,7 +1549,7 @@ function renderProfile(profile) {
             const row = document.createElement('div');
             row.className = 'suggestion-card';
             row.style.borderLeftColor = 'var(--cyan)';
-            row.textContent = (msg.username || msg.uniqueId || '') + (msg.timestamp ? ' — ' + msg.timestamp : '') + ': ' + (msg.message || '');
+            row.textContent = (msg.username || msg.uniqueId || '') + (msg.timestamp ? ' — ' + formatSaoPauloDateTime(msg.timestamp) : '') + ': ' + (msg.message || '');
             profileModalBody.appendChild(row);
         });
     }
@@ -1777,19 +1824,15 @@ document.addEventListener('keydown', event => {
 
 const EXPIRATION_STORAGE_KEY = 'targetExpirationMinutes';
 
-// Carrega o tempo de expiração dos presentes alvo salvo no localStorage.
+// Carrega o tempo de expiração padrão (0 = nunca expira). O valor oficial da
+// organização vem de /api/settings via applyTargetExpirationFromSettings,
+// evitando que um valor antigo do localStorage (ex.: 4 min) apague itens
+// pendentes durante o boot antes da resposta do servidor.
 function loadTargetExpirationMinutes() {
     if (!targetExpirationMinutesInput) {
         return;
     }
-    try {
-        const stored = Number(localStorage.getItem(EXPIRATION_STORAGE_KEY));
-        if (Number.isFinite(stored) && stored > 0) {
-            targetExpirationMinutesInput.value = String(Math.floor(stored));
-        }
-    } catch {
-        // ignore storage errors
-    }
+    targetExpirationMinutesInput.value = '0';
 }
 
 // Persiste no localStorage o tempo de expiração atual.
@@ -1806,22 +1849,85 @@ function persistTargetExpirationMinutes() {
     }
 }
 
-// Valida e aplica a mudança do tempo de expiração, reiniciando os timers.
-function onExpirationMinutesChanged(shouldPersist) {
-    const minutes = Number(targetExpirationMinutesInput?.value);
-    if (!Number.isFinite(minutes) || minutes <= 0) {
+// Aplica o tempo de expiração vindo do servidor (/api/settings ou SSE settings-update).
+function applyTargetExpirationFromSettings(settings) {
+    if (!targetExpirationMinutesInput || !settings || typeof settings !== 'object') {
         return;
     }
+    const raw = settings.targetExpirationMinutes;
+    const minutes = Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Math.floor(Number(raw)) : 0;
+    const nextValue = String(minutes);
+    const changed = targetExpirationMinutesInput.value !== nextValue;
+    targetExpirationMinutesInput.value = nextValue;
+    try {
+        localStorage.setItem(EXPIRATION_STORAGE_KEY, nextValue);
+    } catch {
+        // ignore storage errors
+    }
+    if (changed) {
+        resetTargetGiftTimers();
+    }
+}
+
+// Persiste o tempo de expiração na organização (/api/settings) e no localStorage.
+async function saveTargetExpirationMinutesToServer(minutes) {
+    try {
+        const res = await fetch('/api/settings');
+        if (!res.ok) return false;
+        const current = await res.json();
+        const saveRes = await fetch('/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...current, targetExpirationMinutes: minutes })
+        });
+        return saveRes.ok;
+    } catch (e) {
+        console.error('Erro ao salvar tempo de expiração:', e);
+        return false;
+    }
+}
+
+// Valida e aplica a mudança do tempo de expiração, sincronizando com a organização.
+async function onExpirationMinutesChanged(shouldPersist) {
+    const raw = String(targetExpirationMinutesInput?.value ?? '').trim();
+    if (raw === '') {
+        return;
+    }
+    const minutes = Number(raw);
+    if (!Number.isFinite(minutes) || minutes < 0) {
+        return;
+    }
+    const normalized = Math.floor(minutes);
     if (shouldPersist) {
         persistTargetExpirationMinutes();
+        const ok = await saveTargetExpirationMinutesToServer(normalized);
+        if (ok && saveTargetExpirationBtn) {
+            const original = saveTargetExpirationBtn.textContent;
+            saveTargetExpirationBtn.textContent = 'Salvo ✓';
+            setTimeout(() => {
+                if (saveTargetExpirationBtn.textContent === 'Salvo ✓') {
+                    saveTargetExpirationBtn.textContent = original || 'Salvar';
+                }
+            }, 1500);
+        }
     }
     resetTargetGiftTimers();
 }
 
 loadTargetExpirationMinutes();
 if (targetExpirationMinutesInput) {
-    targetExpirationMinutesInput.addEventListener('input', () => onExpirationMinutesChanged(false));
+    // Aplica somente em 'change' (blur/Enter/setas) ou ao clicar em "Salvar",
+    // nunca a cada tecla em 'input' para evitar apagar linhas no meio da digitação.
     targetExpirationMinutesInput.addEventListener('change', () => onExpirationMinutesChanged(true));
+    targetExpirationMinutesInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            onExpirationMinutesChanged(true);
+        }
+    });
+}
+if (saveTargetExpirationBtn) {
+    saveTargetExpirationBtn.addEventListener('click', () => onExpirationMinutesChanged(true));
 }
 
 // Atualiza o texto e a cor de estado do indicador de conexão.
@@ -1967,35 +2073,70 @@ function compareGiftQueueRows(a, b) {
 // que o harness de teste (vm) possa ler/atribuir via contexto.
 var targetGiftTagsCache = {};
 
-// Forma "compacta" de um nome de presente: minúsculas, só letras e dígitos.
+// Forma "compacta" de um nome de presente: sem acentos, minúsculas, só letras e dígitos.
 function compactGiftName(value) {
-    return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return String(value || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
 }
 
-// Espelha matchesTargetGift do backend: casa por substring (minúsculas) ou
-// pela forma compacta, para "Bola de Futebol" casar com "futebol", etc.
+function giftNameCandidates(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return [];
+    const list = [raw];
+    if (typeof translateGiftName === 'function') {
+        const translated = translateGiftName(raw);
+        if (translated && translated !== raw) {
+            list.push(translated);
+        }
+    }
+    return list;
+}
+
+// Espelha matchesTargetGift do backend: normaliza acentos, considera tradução
+// EN<->PT-BR e casa exatamente ou por substring compacta.
 function giftMatchesTarget(name, target) {
     if (!target || !String(target).trim()) {
         return false;
     }
-    const lower = String(name || '').toLowerCase();
-    const tLower = String(target).toLowerCase();
-    if (lower.includes(tLower)) {
-        return true;
+    const nameList = giftNameCandidates(name);
+    const targetList = giftNameCandidates(target);
+    for (const n of nameList) {
+        const nCompact = compactGiftName(n);
+        for (const t of targetList) {
+            const tCompact = compactGiftName(t);
+            if (tCompact !== '' && nCompact.includes(tCompact)) {
+                return true;
+            }
+        }
     }
-    const compact = compactGiftName(name);
-    const tCompact = compactGiftName(target);
-    return tCompact !== '' && compact.includes(tCompact);
+    return false;
 }
 
-// Devolve a tag do primeiro alvo que casa com o nome do presente, ou ''.
+// Devolve a tag do alvo que melhor casa com o nome do presente (exato antes de substring).
 function targetGiftTagFor(giftName) {
-    for (const target of Object.keys(targetGiftTagsCache)) {
-        if (giftMatchesTarget(giftName, target)) {
+    const targets = Object.keys(targetGiftTagsCache);
+    const nameCompacts = giftNameCandidates(giftName).map(compactGiftName).filter(Boolean);
+    for (const target of targets) {
+        const targetCompacts = giftNameCandidates(target).map(compactGiftName).filter(Boolean);
+        if (nameCompacts.some(nc => targetCompacts.includes(nc))) {
             return targetGiftTagsCache[target] || '';
         }
     }
-    return '';
+    let bestTarget = '';
+    let bestLen = 0;
+    for (const target of targets) {
+        if (giftMatchesTarget(giftName, target)) {
+            const len = compactGiftName(target).length;
+            if (!bestTarget || len > bestLen) {
+                bestTarget = target;
+                bestLen = len;
+            }
+        }
+    }
+    return bestTarget ? (targetGiftTagsCache[bestTarget] || '') : '';
 }
 
 // Reconstrói as tags "Fura fila" e "Próximo" conforme o estado da fila.
@@ -2215,8 +2356,14 @@ function startAutoRemoveTimer(uniqueId, giftName, element, options = {}) {
         element.dataset.addedAt = String(Date.now());
     }
 
+    // 0 desativa a expiração automática: a linha só sai quando o operador clicar em "Respondido".
+    const expirationMs = getTargetExpirationMs();
+    if (!Number.isFinite(expirationMs) || expirationMs <= 0) {
+        return;
+    }
+
     const addedAt = Number(element.dataset.addedAt) || Date.now();
-    const remainingMs = getTargetExpirationMs() - (Date.now() - addedAt);
+    const remainingMs = expirationMs - (Date.now() - addedAt);
 
     if (remainingMs <= 0) {
         markTargetGiftAnswered(element.dataset.historyId, 'automatic');
@@ -2225,6 +2372,16 @@ function startAutoRemoveTimer(uniqueId, giftName, element, options = {}) {
         if (activeModalType === 'target-gifts') {
             renderGiftHistory();
         }
+        return;
+    }
+
+    // Navegadores usam inteiro 32-bit assinado em setTimeout (máx. ~24,8 dias):
+    // acima disso o delay estoura para 1ms e remove a linha imediatamente.
+    const MAX_TIMEOUT_MS = 2147483647;
+    if (remainingMs > MAX_TIMEOUT_MS) {
+        autoRemoveTimers[timerKey] = setTimeout(() => {
+            startAutoRemoveTimer(uniqueId, giftName, element, { refreshStart: false });
+        }, MAX_TIMEOUT_MS);
         return;
     }
 
@@ -2239,10 +2396,14 @@ function startAutoRemoveTimer(uniqueId, giftName, element, options = {}) {
     }, remainingMs);
 }
 
-// Retorna o tempo de expiração configurado em minutos (padrão 4).
+// Retorna o tempo de expiração configurado em minutos (padrão 0 = não expira).
 function getTargetExpirationMinutes() {
-    const minutes = Number(targetExpirationMinutesInput?.value);
-    return Number.isFinite(minutes) && minutes > 0 ? Math.floor(minutes) : 4;
+    const raw = String(targetExpirationMinutesInput?.value ?? '').trim();
+    if (raw === '') {
+        return 0;
+    }
+    const minutes = Number(raw);
+    return Number.isFinite(minutes) && minutes >= 0 ? Math.floor(minutes) : 0;
 }
 
 // Retorna o tempo de expiração em milissegundos.
@@ -3387,6 +3548,7 @@ function renderTargetGifts() {
             const gifts = settings.targetGifts || [];
             const priorities = settings.targetGiftPriorities || {};
             targetGiftTagsCache = { ...(settings.targetGiftTags || {}) };
+            applyTargetExpirationFromSettings(settings);
             gifts.forEach(giftName => {
                 const span = document.createElement('span');
                 span.className = 'target-gift-chip';

@@ -146,9 +146,28 @@ func (m *Monitor) detectKeyword(comment string) string {
 func (m *Monitor) isTargetGift(name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, target := range m.settings.TargetGifts {
-		if matchesTargetGift(name, target) {
-			return true
+	_, ok := findMatchingTargetGift(m.settings.TargetGifts, name)
+	return ok
+}
+
+// exactMatchesTargetGift reports whether name and target are identical after
+// accent-folding, whitespace/punctuation normalization and EN<->PT-BR aliasing.
+func exactMatchesTargetGift(name, target string) bool {
+	nameVariants := giftNameVariants(name)
+	targetVariants := giftNameVariants(target)
+	if len(nameVariants) == 0 || len(targetVariants) == 0 {
+		return false
+	}
+	for _, nv := range nameVariants {
+		nc := compactGiftName(nv)
+		for _, tv := range targetVariants {
+			if nv == tv {
+				return true
+			}
+			tc := compactGiftName(tv)
+			if nc != "" && tc != "" && nc == tc {
+				return true
+			}
 		}
 	}
 	return false
@@ -158,26 +177,63 @@ func matchesTargetGift(name, target string) bool {
 	if strings.TrimSpace(target) == "" {
 		return false
 	}
-	lower := strings.ToLower(name)
-	compact := strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return -1
-	}, lower)
-
-	tLower := strings.ToLower(target)
-	tCompact := strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return -1
-	}, tLower)
-
-	if strings.Contains(lower, tLower) || (tCompact != "" && strings.Contains(compact, tCompact)) {
+	if exactMatchesTargetGift(name, target) {
 		return true
 	}
+	nameVariants := giftNameVariants(name)
+	targetVariants := giftNameVariants(target)
+	for _, nv := range nameVariants {
+		nc := compactGiftName(nv)
+		for _, tv := range targetVariants {
+			if strings.Contains(nv, tv) {
+				return true
+			}
+			tc := compactGiftName(tv)
+			if tc != "" && strings.Contains(nc, tc) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// findMatchingTargetGift selects the best matching target gift for one or more
+// candidate names (e.g., translated giftName and original rawGiftName).
+// Exact matches (including EN<->PT-BR aliases) always take priority over
+// substring matches; among substring matches, the most specific (longest)
+// target wins so "Coração" never steals "Coração de Dedo".
+func findMatchingTargetGift(targets []string, names ...string) (string, bool) {
+	for _, target := range targets {
+		if strings.TrimSpace(target) == "" {
+			continue
+		}
+		for _, name := range names {
+			if exactMatchesTargetGift(name, target) {
+				return target, true
+			}
+		}
+	}
+	bestTarget := ""
+	bestLen := 0
+	for _, target := range targets {
+		if strings.TrimSpace(target) == "" {
+			continue
+		}
+		for _, name := range names {
+			if matchesTargetGift(name, target) {
+				tLen := len(compactGiftName(target))
+				if bestTarget == "" || tLen > bestLen {
+					bestTarget = target
+					bestLen = tLen
+				}
+				break
+			}
+		}
+	}
+	if bestTarget != "" {
+		return bestTarget, true
+	}
+	return "", false
 }
 
 func truthy(v interface{}) bool {

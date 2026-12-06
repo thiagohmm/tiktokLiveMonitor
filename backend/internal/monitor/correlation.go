@@ -458,12 +458,11 @@ func buildDonorAlternatives(gift GiftPayload, candidates []QuestionEntry, scores
 }
 
 func targetGiftTag(settings Settings, giftName string) string {
-	for _, target := range settings.TargetGifts {
-		if matchesTargetGift(giftName, target) {
-			return strings.TrimSpace(settings.TargetGiftTags[target])
-		}
+	target, ok := findMatchingTargetGift(settings.TargetGifts, giftName)
+	if !ok {
+		return ""
 	}
-	return ""
+	return strings.TrimSpace(settings.TargetGiftTags[target])
 }
 
 func anonymizedGroupHash(orgID, correlationID string) string {
