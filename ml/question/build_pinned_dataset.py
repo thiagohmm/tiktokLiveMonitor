@@ -41,8 +41,9 @@ DATASET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datasets
 # e-mails). Nomes em texto livre são inerentes ao sinal de treino (o plano
 # define anonimização como remoção das colunas uniqueId/nickname).
 RE_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b")
-RE_PHONE = re.compile(r"\b(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?\d{4,5}-?\d{4}\b")
-RE_DATE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b")
+# Sem \b nas bordas: em chat os dígitos costumam colar no nome ("pinheiro29/07/1995").
+RE_PHONE = re.compile(r"(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)?\d{4,5}-?\d{4}")
+RE_DATE = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}")
 
 
 def scrub(text: str) -> str:
@@ -50,6 +51,93 @@ def scrub(text: str) -> str:
     text = RE_PHONE.sub("[fone]", text)
     text = RE_DATE.sub("[data]", text)
     return text
+
+
+# ---------------------------------------------------------------------------
+# Pré-rótulo heurístico (Fase 1c): ponto de partida para revisão humana.
+# O rótulo final do holdout é o que o humano revisar/corrigir no arquivo.
+# ---------------------------------------------------------------------------
+NOISE_EXACT = {
+    "oi", "oii", "oiiii", "oioioi", "oioi", "oiii", "eae", "eai", "e aii",
+    "e ai", "opa", "olá", "ola", "salve", "boa noite", "boanoite", "bom dia",
+    "boa tarde", "primeiro", "primeira", "top", "sim", "nao", "não", "aham",
+    "hmm", "hmmm", "kkk", "kkkk", "kkkkk", "kkkkkk", "kkkkkkk", "kkkkkkkk",
+    "hahaha", "hahaha", "rsrs", "rs", "xd", "huehuehue", "linda", "lindaa",
+    "lindaaa", "gostei", "perfeito", "mt bom", "muito bom", "booa", "ama",
+    "amo", "to aqui", "tamo juntas", "tamo juntos", "q iso", "é iso", "e iso",
+    "nh nh",
+}
+# Ruído = repetições de riso/pontuação/emoji; NÃO usa conjunto genérico de
+# letras (evita rotular palavras como "roteiro"/"house" como noise).
+NOISE_RES = [
+    re.compile(r"^[kK]{3,}$"),                      # kkkk...
+    re.compile(r"^[aA]{3,}$"),                      # aaaa...
+    re.compile(r"^[hH][aAeEiI]([hH][aAeEiI])+$"),  # hahaha/heehee/hihi...
+    re.compile(r"^[rR][sS]([rR][sS])+$"),          # rsrs...
+    re.compile(r"^[!.,?•·\-–—\s❤🙏😂🔥😍👏✨💪]{2,}$"),  # pontuação/emoji
+]
+EMOJI_RE = re.compile(r"^[\W\d_\s]+$")  # só não-letras (emoji/pontuação)
+
+QUESTION_MARKERS = [
+    "?", "¿", "como ", "como e", "como é", "como ta", "como tá", "como esta",
+    "como está", "como assim", "qual ", "quais ", "quem ", "quando ", "onde ",
+    "aonde ", "por que", "pq ", " pq", " pk ", "sabe ", "saber", "entende ",
+    "consegue ", "alguem", "alguém", "tem como", "da pra", "dá pra", "me diz",
+    "me fala", "significa", "duvida", "dúvida", "gostaria de saber", "quero saber",
+    "sei la", "sei lá", "cadê", "cade ", "vc sabe", "voce sabe", "me responde se",
+    "ta liberado", "tá liberado", "deu certo",
+]
+REQUEST_MARKERS = [
+    "manda ", "mande ", "me responde", "responde ", "responda ",
+    "segue ", "sigue ", "da um ", "da uma ", "cola ",
+    "comenta ", "comente ", "marca ", "marcar ", "compartilha", "compartilhe",
+    "ajuda ", "ajudar", "preciso ", "precisa ", "por favor", "pf ", " pf", "pfv",
+    "vem ", "faz ", "to precisando", "to contando", "retribuo",
+    "me segue", "seguir de volta", "da uma força", "manda um", "manda o",
+    "manda a", "cola no", "cola na",
+]
+
+
+def prelabel(text: str) -> str:
+    """Heurística PT-BR de chat de live: noise → question → request → statement."""
+    t = text.strip().lower()
+    core = t.strip(" ?¿!.,\"")
+    if core in NOISE_EXACT or EMOJI_RE.match(core) or any(rx.match(core) for rx in NOISE_RES):
+        return "noise"
+    if "?" in text or "¿" in text:
+        return "question"
+    f = fold(t)
+    if any(m in f for m in QUESTION_MARKERS):
+        return "question"
+    if any(m in f for m in REQUEST_MARKERS):
+        return "request"
+    return "statement"
+
+
+def prelabel_validation(out_dir: str) -> int:
+    """Preenche o campo label dos candidatos (revisão humana depois)."""
+    path = os.path.join(out_dir, "validation-candidates.jsonl")
+    if not os.path.exists(path):
+        sys.exit(f"não encontrei {path}; rode sample-validation primeiro")
+    recs: list[dict] = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                recs.append(json.loads(line))
+    counts = {"question": 0, "request": 0, "statement": 0, "noise": 0}
+    for rec in recs:
+        lab = prelabel(rec["text"])
+        rec["label"] = lab
+        counts[lab] += 1
+    with open(path, "w", encoding="utf-8") as fh:
+        for rec in recs:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    print(f"pré-rótago de {len(recs)} candidatos:")
+    for lab in ["question", "request", "statement", "noise"]:
+        print(f"  {lab:10s}: {counts[lab]}")
+    print(f"arquivo: {path} — revise/corrija o campo label")
+    return 0
 
 
 def fold(text: str) -> str:
@@ -174,8 +262,10 @@ def sample_validation(db_url: str, out_dir: str, target: int, per_life: int,
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="dataset do classificador de perguntas")
-    ap.add_argument("command", choices=["export", "sample-validation"],
-                    help="exporta os dados reais | gera subconjunto de validação")
+    ap.add_argument("command",
+                    choices=["export", "sample-validation", "prelabel-validation"],
+                    help="exporta os dados reais | gera subconjunto de validação | "
+                         "pré-rótula os candidatos para revisão humana")
     ap.add_argument("--out", default=DATASET_DIR, help="diretório de saída")
     ap.add_argument("--target", type=int, default=400,
                     help="total de candidatos de validação (default 400)")
@@ -185,7 +275,7 @@ def main() -> int:
     args = ap.parse_args()
 
     db_url = os.environ.get("DATABASE_URL")
-    if not db_url:
+    if args.command in ("export", "sample-validation") and not db_url:
         sys.exit("DATABASE_URL é obrigatório (túnel SSH para o Postgres de produção)")
 
     if args.command == "export":
@@ -193,6 +283,8 @@ def main() -> int:
     if args.command == "sample-validation":
         return sample_validation(db_url, args.out, args.target,
                                  args.per_life, args.seed)
+    if args.command == "prelabel-validation":
+        return prelabel_validation(args.out)
     return 1
 
 
