@@ -18,9 +18,10 @@ supabase/.temp/
 # Estado local do agent pi (tasks, delegações, sessions)
 .pi/
 
-# Exports brutos do dataset de perguntas (contêm texto de chat real; o dataset
-# final anonimizado pinned-v1.jsonl é versionado)
-/ml/question/datasets/raw_*.jsonl
+# Artefatos intermediários do dataset de perguntas (texto de chat real / sintético);
+# só o dataset final anonimizado pinned-v1.jsonl é versionado
+/ml/question/datasets/*
+!/ml/question/datasets/pinned-v1.jsonl
 
 # Build artifacts
 dist/
