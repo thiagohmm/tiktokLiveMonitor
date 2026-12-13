@@ -16,7 +16,7 @@
 ARG TARGETPLATFORM
 # Versao de patch fixada: builds reprodutiveis e sem risco de o mesmo
 # Dockerfile resolver para uma toolchain com CVEs conhecidas.
-FROM --platform=$TARGETPLATFORM golang:1.26.8-bookworm AS builder
+FROM --platform=$TARGETPLATFORM golang:1.26.8-alpine AS builder
 
 WORKDIR /app
 COPY go.mod go.sum ./
@@ -30,34 +30,32 @@ ARG SKIP_TESTS=0
 RUN if [ "$SKIP_TESTS" = "1" ]; then echo "SKIP_TESTS=1: pulando testes"; \
     else go test ./internal/... -count=1 -timeout 120s; fi
 
-# Sem CGO desde a migração para PostgreSQL (pgx puro Go): cross-build rápido.
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o /tiktok-live-monitor .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -o /import-identities ./cmd/import-identities
+# Sem CGO desde a migração para PostgreSQL (pgx puro Go): binários estáticos e stripped.
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /tiktok-live-monitor . \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /import-identities ./cmd/import-identities
 
-# Stage 2: Minimal runtime (multi-arch). Sem Python/llama/GGUF: apenas a API
-# Go + a bridge Node (tiktok-live-connector).
-# tesseract-ocr (+por) faz o OCR dos comprovantes JPG da Fila PIX; é chamado
-# via exec, então o binário Go continua CGO_ENABLED=0.
-FROM --platform=$TARGETPLATFORM node:22-bookworm-slim
+# Stage 2: Minimal Alpine runtime (multi-arch). Sem Python/llama/GGUF: apenas a
+# API Go + a bridge Node (tiktok-live-connector).
+# tesseract-ocr (+por) faz o OCR dos comprovantes JPG da Fila PIX via exec.
+FROM --platform=$TARGETPLATFORM node:22-alpine
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
+RUN apk add --no-cache \
         ca-certificates \
         curl \
         tesseract-ocr \
-        tesseract-ocr-por \
-    && rm -rf /var/lib/apt/lists/*
+        tesseract-ocr-data-por
 
 WORKDIR /app
 
 COPY --from=builder /tiktok-live-monitor /app/tiktok-live-monitor
 COPY --from=builder /import-identities /app/import-identities
-COPY internal/monitor/ ./internal/monitor/
+COPY internal/monitor/bridge.js internal/monitor/connection-error.js internal/monitor/follower.js internal/monitor/gifts.js ./internal/monitor/
 COPY package.json package-lock.json ./
 COPY patches/ ./patches/
 
 RUN mkdir -p data \
-    && npm ci --omit=dev
+    && npm ci --omit=dev --no-audit --no-fund \
+    && rm -rf /root/.npm /tmp/*
 
 ENV HOST=0.0.0.0
 ENV PORT=3001

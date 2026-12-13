@@ -1,4 +1,5 @@
-# Produção no VPS: PostgreSQL + API Go (+ WAHA/MinIO opcionais via profile).
+# Produção no VPS (instância única, sem redundância): PostgreSQL + API Go
+# (+ WAHA/MinIO/Forecast opcionais via profile).
 # Estáticos e TLS ficam no nginx de borda compartilhado:
 #   /opt/vps-edge-nginx (submodule edge-nginx/)
 #
@@ -9,9 +10,17 @@
 #
 # Nenhum serviço deste compose publica portas no host.
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:17-alpine
+    logging: *default-logging
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tiktok_live_monitor}
       POSTGRES_USER: ${POSTGRES_USER:-tlm}
@@ -37,6 +46,8 @@ services:
       context: ./backend
       args:
         SKIP_TESTS: ${SKIP_TESTS:-1}
+    logging: *default-logging
+    mem_limit: ${BACKEND_MEM_LIMIT:-512m}
     env_file:
       - path: .env
         required: false
@@ -90,6 +101,7 @@ services:
   # backend não espera este serviço.
   forecast:
     profiles: ["forecast"]
+    logging: *default-logging
     build:
       context: ./ml
       dockerfile: forecast/Dockerfile
@@ -103,7 +115,7 @@ services:
       FORECAST_MIN_MINUTES: ${FORECAST_MIN_MINUTES:-15}
     volumes:
       - forecast-models:/models
-    mem_limit: ${FORECAST_MEM_LIMIT:-512m}
+    mem_limit: ${FORECAST_MEM_LIMIT:-384m}
     depends_on:
       postgres:
         condition: service_healthy
@@ -114,6 +126,7 @@ services:
   waha:
     image: ${WAHA_IMAGE:-devlikeapro/waha:gows-2026.9.1}
     profiles: ["pix"]
+    logging: *default-logging
     restart: unless-stopped
     mem_limit: ${WAHA_MEM_LIMIT:-384m}
     environment:
@@ -132,6 +145,7 @@ services:
   minio:
     image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23}
     profiles: ["pix-minio"]
+    logging: *default-logging
     restart: unless-stopped
     mem_limit: ${MINIO_MEM_LIMIT:-256m}
     entrypoint:
