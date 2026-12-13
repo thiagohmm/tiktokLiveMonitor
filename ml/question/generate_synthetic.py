@@ -346,10 +346,17 @@ def fill(template: str, rng: random.Random) -> str:
 # Geração
 # ---------------------------------------------------------------------------
 
-def load_pins(path: str) -> list[str]:
+def load_pins(path: str) -> list[tuple[str, str]]:
+    """Retorna (texto, live_id) das pins-pergunta reais.
+
+    O live_id de origem acompanha a perturbação no registro sintético
+    (campo pin_live_id): a montagem do dataset final exclui as perturbações
+    das vidas usadas no holdout de validação (session-independent, sem
+    vazamento de rótulos via pins).
+    """
     if not os.path.exists(path):
         return []
-    texts: list[str] = []
+    texts: list[tuple[str, str]] = []
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
@@ -358,7 +365,7 @@ def load_pins(path: str) -> list[str]:
             rec = json.loads(line)
             t = str(rec.get("text", "")).strip()
             if t:
-                texts.append(t)
+                texts.append((t, str(rec.get("live_id") or "")))
     return texts
 
 
@@ -367,7 +374,8 @@ def generate(per_class: int, seed: int, pins_path: str) -> dict[str, list[dict]]
     out: dict[str, list[dict]] = {lab: [] for lab in LABELS}
     seen: set[str] = set()
 
-    def add(label: str, text: str, source: str) -> bool:
+    def add(label: str, text: str, source: str,
+            pin_live_id: str = "") -> bool:
         text = text.strip()
         if not text:
             return False
@@ -375,17 +383,21 @@ def generate(per_class: int, seed: int, pins_path: str) -> dict[str, list[dict]]
         if key in seen:
             return False
         seen.add(key)
-        out[label].append({"text": text, "label": label, "source": source})
+        rec = {"text": text, "label": label, "source": source}
+        if pin_live_id:
+            rec["pin_live_id"] = pin_live_id
+        out[label].append(rec)
         return True
 
     # 1) pins-pergunta reais → perturbações (classe question)
     pins = load_pins(pins_path)
     rounds = 0
     while pins and len(out["question"]) < per_class and rounds < 8:
-        for pin in pins:
+        for pin, pin_live in pins:
             if len(out["question"]) >= per_class:
                 break
-            add("question", perturb(pin, rng), "pin_perturbation")
+            add("question", perturb(pin, rng), "pin_perturbation",
+                pin_live_id=pin_live)
         rounds += 1
 
     # 2) templates → completa as 4 classes
