@@ -22,6 +22,7 @@ supabase/.temp/
 # só o dataset final anonimizado pinned-v1.jsonl é versionado
 /ml/question/datasets/*
 !/ml/question/datasets/pinned-v1.jsonl
+/ml/question/model*.json
 
 # Build artifacts
 dist/

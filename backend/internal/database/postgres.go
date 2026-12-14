@@ -360,13 +360,14 @@ func (db *DB) migratePostgres() error {
 			ON correlation_samples (org_id, feature_version, id DESC)`,
 		`ALTER TABLE correlation_samples ENABLE ROW LEVEL SECURITY`,
 		`CREATE TABLE IF NOT EXISTS correlation_models (
-			org_id          TEXT PRIMARY KEY,
+			org_id          TEXT NOT NULL,
 			feature_version INTEGER NOT NULL,
 			sample_count    INTEGER NOT NULL DEFAULT 0,
 			group_count     INTEGER NOT NULL DEFAULT 0,
 			top1_accuracy   DOUBLE PRECISION NOT NULL DEFAULT 0,
 			model_json      TEXT NOT NULL,
-			updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+			updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			PRIMARY KEY (org_id, feature_version)
 		)`,
 		`ALTER TABLE correlation_models ENABLE ROW LEVEL SECURITY`,
 	}
@@ -384,6 +385,9 @@ func (db *DB) migratePostgres() error {
 			return fmt.Errorf("exec migration: %w", err)
 		}
 	}
+	if err := db.migrateCorrelationModelsPK(); err != nil {
+		return fmt.Errorf("correlation_models pk migration: %w", err)
+	}
 	if err := db.migrateLocalIdentity(); err != nil {
 		return fmt.Errorf("local identity migration: %w", err)
 	}
@@ -391,6 +395,41 @@ func (db *DB) migratePostgres() error {
 		return err
 	}
 	return db.migrateOrganizations()
+}
+
+// migrateCorrelationModelsPK upgrades correlation_models from PRIMARY KEY (org_id)
+// to PRIMARY KEY (org_id, feature_version) idempotently so v1 and v2 models
+// coexist safely per organization during transitions.
+func (db *DB) migrateCorrelationModelsPK() error {
+	var pkCols int
+	var pkName string
+	err := db.conn.QueryRow(`
+		SELECT c.conname, array_length(c.conkey, 1)
+		FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		WHERE t.relname = 'correlation_models' AND c.contype = 'p'
+	`).Scan(&pkName, &pkCols)
+	if err != nil {
+		return err
+	}
+	if pkCols >= 2 {
+		return nil
+	}
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7008)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE correlation_models DROP CONSTRAINT "` + strings.ReplaceAll(pkName, `"`, `""`) + `"`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE correlation_models ADD PRIMARY KEY (org_id, feature_version)`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // phaseSplit marks where migratePostgres runs migrateLegacyPixOwners.

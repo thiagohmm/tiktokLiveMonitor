@@ -145,6 +145,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	mux.HandleFunc("/api/enquete/reset", s.handleEnqueteReset)
 	mux.HandleFunc("/api/correlations/model", s.handleCorrelationModel)
 	mux.HandleFunc("/api/correlations/feedback", s.handleCorrelationFeedback)
+	mux.HandleFunc("/api/correlations/classifier-shadow", s.handleQuestionClassifierShadow)
 	mux.HandleFunc("/api/forecast", s.handleForecast)
 	mux.HandleFunc("/api/profile", s.handleProfile)
 	mux.HandleFunc("/api/admin/lives", s.handleAdminLives)

@@ -38,11 +38,12 @@ func (db *DB) SaveCorrelationFeedbackBatch(orgID, groupID, source string, sample
 	defer func() { _ = tx.Rollback() }()
 
 	featureVersion := samples[0].FeatureVersion
-	// Replace previous labels for this exact (org_id, group_id) so switching from
-	// confirm -> select or reject updates the ground truth cleanly without duplicates.
+	// Replace previous labels for this exact (org_id, feature_version, group_id)
+	// so switching from confirm -> select or reject updates ground truth cleanly
+	// without touching older feature versions.
 	if _, err := tx.Exec(
-		db.bind("DELETE FROM correlation_samples WHERE org_id = ? AND group_id = ?"),
-		orgID, groupID,
+		db.bind("DELETE FROM correlation_samples WHERE org_id = ? AND feature_version = ? AND group_id = ?"),
+		orgID, featureVersion, groupID,
 	); err != nil {
 		return 0, fmt.Errorf("clear previous group samples: %w", err)
 	}
@@ -70,16 +71,17 @@ func (db *DB) SaveCorrelationFeedbackBatch(orgID, groupID, source string, sample
 		}
 	}
 
-	// Sliding retention window per organization: prune oldest rows only beyond 15,000.
+	// Sliding retention window per (organization, feature_version): prune oldest
+	// rows only beyond 15,000 while preserving historical feature versions.
 	if _, err := tx.Exec(db.bind(`
 		DELETE FROM correlation_samples
-		WHERE org_id = ? AND id NOT IN (
+		WHERE org_id = ? AND feature_version = ? AND id NOT IN (
 			SELECT id FROM correlation_samples
-			WHERE org_id = ?
+			WHERE org_id = ? AND feature_version = ?
 			ORDER BY id DESC
 			LIMIT ?
 		)
-	`), orgID, orgID, maxStoredCorrelationSamplesPerOrg); err != nil {
+	`), orgID, featureVersion, orgID, featureVersion, maxStoredCorrelationSamplesPerOrg); err != nil {
 		return 0, fmt.Errorf("prune old correlation samples: %w", err)
 	}
 
@@ -180,8 +182,7 @@ func (db *DB) SaveCorrelationModel(record model.CorrelationModelRecord) error {
 		INSERT INTO correlation_models
 			(org_id, feature_version, sample_count, group_count, top1_accuracy, model_json, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT (org_id) DO UPDATE SET
-			feature_version = EXCLUDED.feature_version,
+		ON CONFLICT (org_id, feature_version) DO UPDATE SET
 			sample_count    = EXCLUDED.sample_count,
 			group_count     = EXCLUDED.group_count,
 			top1_accuracy   = EXCLUDED.top1_accuracy,

@@ -4,6 +4,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 )
 
 func TestChooseQuestionHeuristicSameUser(t *testing.T) {
@@ -180,8 +182,8 @@ func TestCorrelateRandomForestMultipleCandidatesAndFeedbackZeroPII(t *testing.T)
 		if s.Label == 1 {
 			positives++
 		}
-		if len(s.Features) != 22 {
-			t.Fatalf("expected 22 features, got %d", len(s.Features))
+		if len(s.Features) != correlationrf.NumFeatures {
+			t.Fatalf("expected %d features, got %d", correlationrf.NumFeatures, len(s.Features))
 		}
 	}
 	if positives != 1 {

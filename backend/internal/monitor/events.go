@@ -153,7 +153,7 @@ func (m *Monitor) handleChatMessage(data EventData) []pendingEmit {
 		m.chatBuffer = m.chatBuffer[1:]
 	}
 
-	if looksLikeQuestion(comment) {
+	if classifyQuestionGate(comment) {
 		m.questionBuffer = append(m.questionBuffer, QuestionEntry{
 			UniqueID:   user.UniqueID,
 			Nickname:   user.Nickname,

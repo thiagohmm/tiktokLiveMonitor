@@ -23,6 +23,9 @@ def main():
     p.add_argument("dataset")
     p.add_argument("output")
     p.add_argument("--epochs", type=int, default=80)
+    p.add_argument("--noise-oversample", type=int, default=1,
+                   help="repete linhas noise no treino (classe minoritária: "
+                        "o pool da convenção tem ~140 strings únicas)")
     a = p.parse_args()
     rows = {}
     with open(a.dataset, encoding="utf-8") as f:
@@ -40,6 +43,8 @@ def main():
         raise ValueError("need all four labels in training and a held-out split")
     def arrays(data):
         return np.stack([features(t) for t, _ in data]), np.array([LABELS.index(l) for _, l in data])
+    if a.noise_oversample > 1:
+        train = train + [t for t in train if t[1] == "noise"] * (a.noise_oversample - 1)
     x, y = arrays(train)
     w = np.zeros((DIM, 4), np.float32)
     b = np.zeros(4, np.float32)

@@ -8,17 +8,29 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"unicode"
+
+	"github.com/thiagohmm/tiktok-live-monitor/internal/questionclassifier"
 )
 
 const (
 	// FeatureVersion identifies the schema of the [NumFeatures]float64 vector.
 	// Incrementing it triggers automatic isolation from incompatible old vectors.
-	FeatureVersion = 1
+	FeatureVersion = 2
 
 	// NumFeatures is the fixed length of every candidate feature vector.
-	NumFeatures = 22
+	NumFeatures = 26
 )
+
+var activeQuestionClassifier atomic.Pointer[questionclassifier.Model]
+
+// SetQuestionClassifier injects the embedded Char-CNN used to compute features
+// 22..25 (p_question, p_request, p_statement, p_noise). Nil keeps neutral 0.25
+// probabilities for lightweight unit tests.
+func SetQuestionClassifier(m *questionclassifier.Model) {
+	activeQuestionClassifier.Store(m)
+}
 
 // FeatureNames documents the exact index of each feature for observability and offline metrics.
 var FeatureNames = [NumFeatures]string{
@@ -44,6 +56,10 @@ var FeatureNames = [NumFeatures]string{
 	"gift_diamonds_log1p",
 	"has_target_tag",
 	"tag_semantic_match",
+	"cls_p_question",
+	"cls_p_request",
+	"cls_p_statement",
+	"cls_p_noise",
 }
 
 // GiftInput describes the settled target gift being correlated.
@@ -228,6 +244,19 @@ func ExtractGroupFeatures(gift GiftInput, candidates []CandidateInput) [][NumFea
 		f[20] = hasTag
 		if hasTag > 0 && matchesTagSemantics(tagFold, folded) {
 			f[21] = 1.0
+		}
+
+		if cls := activeQuestionClassifier.Load(); cls != nil {
+			probs := cls.Predict(raw)
+			f[22] = probs[0]
+			f[23] = probs[1]
+			f[24] = probs[2]
+			f[25] = probs[3]
+		} else {
+			f[22] = 0.25
+			f[23] = 0.25
+			f[24] = 0.25
+			f[25] = 0.25
 		}
 
 		out[i] = f

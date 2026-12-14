@@ -29,6 +29,7 @@ import (
 	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/database"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/questionclassifier"
 )
 
 const (
@@ -128,6 +129,12 @@ func main() {
 		log.Fatal("--apply exige --window runtime|wide")
 	}
 
+	if cls, err := questionclassifier.LoadEmbedded(); err != nil {
+		log.Printf("aviso: classificador embarcado indisponível (features 22..25 neutras): %v", err)
+	} else {
+		correlationrf.SetQuestionClassifier(cls)
+	}
+
 	db, err := database.OpenFromEnv()
 	if err != nil {
 		log.Fatalf("abrir banco: %v", err)
@@ -203,6 +210,9 @@ func insertSampleGroups(sqlDB *sql.DB, orgID string, groups map[int64][]model.Co
 	for _, pinID := range sortedIntKeys(groups) {
 		samples := groups[pinID]
 		groupID := fmt.Sprintf("pinned-%d", pinID)
+		if correlationrf.FeatureVersion > 1 {
+			groupID = fmt.Sprintf("pinned-v%d-%d", correlationrf.FeatureVersion, pinID)
+		}
 		tx, err := sqlDB.Begin()
 		if err != nil {
 			return totalGroups, totalSamples, fmt.Errorf("begin tx: %w", err)

@@ -163,7 +163,7 @@ Os samples nascem em `FeatureVersion=1` (constante compilada). Na Fase 4 (v2) o 
 ## Steps
 
 - [x] 1. Túnel SSH + `DATABASE_URL` local validado
-- [ ] 2. Fase 0: implementar backfill, teste unitário, `--compare`, `--apply` na janela vencedora,
+- [x] 2. Fase 0: implementar backfill, teste unitário, `--compare`, `--apply` na janela vencedora,
       restart + verificação (`export_correlation_metrics.py`, badge "Floresta treinada")
 - [ ] 3. Fase 1: exportar+anonimizar reais; gerar 20k sintéticos; validação manual com você;
       dataset final JSONL

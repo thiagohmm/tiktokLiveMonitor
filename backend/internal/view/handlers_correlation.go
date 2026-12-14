@@ -70,3 +70,16 @@ func (s *HTTPServer) handleCorrelationFeedback(w http.ResponseWriter, r *http.Re
 	s.publishSSE(t.OrgID, eventCorrelationFeedback, result)
 	writeJSON(w, result)
 }
+
+// handleQuestionClassifierShadow exposes in-memory shadow telemetry comparing
+// the legacy regex gate against the embedded Char-CNN (no DB schema needed).
+func (s *HTTPServer) handleQuestionClassifierShadow(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if _, ok := requestTenant(w, r); !ok {
+		return
+	}
+	writeJSON(w, monitor.GetQuestionShadowStats())
+}

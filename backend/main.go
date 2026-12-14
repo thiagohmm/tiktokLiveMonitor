@@ -8,10 +8,12 @@ import (
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/auth"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/controller"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/database"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/forecast"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/media"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/questionclassifier"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/view"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/whatsapp"
 )
@@ -36,6 +38,16 @@ func main() {
 		}
 	}()
 	log.Println("Database initialized.")
+
+	// Embedded Char-CNN question classifier: powers RF v2 features 22..25 and
+	// the monitor's shadow/on question gate (falls back to regex on error).
+	if cls, err := questionclassifier.LoadEmbedded(); err != nil {
+		log.Printf("Classificador de perguntas indisponível (fallback regex): %v", err)
+	} else {
+		correlationrf.SetQuestionClassifier(cls)
+		log.Printf("Classificador de perguntas Char-CNN carregado (modo=%s, threshold=%.2f).",
+			monitor.QuestionClassifierMode(), cls.QuestionThreshold)
+	}
 
 	// Service layer: monitor
 	mon, err := monitor.New()
