@@ -43,12 +43,15 @@ func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 			isQuestion = classifyQuestionGate(comment)
 		}
 		m.mu.Lock()
-		pending := m.handleChatMessage(data, isQuestion)
+		pending, reevalDonor := m.handleChatMessage(data, isQuestion)
 		m.mu.Unlock()
 		for _, p := range pending {
 			m.emit(p.eventType, p.data)
 		}
 		m.emit(eventType, data)
+		if reevalDonor != "" {
+			go m.reevaluatePendingGiftsForDonor(reevalDonor)
+		}
 
 	case "any-gift-received":
 		m.handleGiftReceived(data)
@@ -105,13 +108,13 @@ func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 // handleChatMessage muta o estado interno e retorna eventos pendentes.
 // DEVE ser chamada com m.mu travado. NUNCA chame m.emit aqui dentro
 // (emit trava m.mu e causaria deadlock — sync.Mutex não é reentrante).
-func (m *Monitor) handleChatMessage(data EventData, isQuestion bool) []pendingEmit {
+func (m *Monitor) handleChatMessage(data EventData, isQuestion bool) ([]pendingEmit, string) {
 	var pending []pendingEmit
 
 	comment := asString(data["comment"])
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
-		return pending
+		return pending, ""
 	}
 
 	user := extractFromData(data)
@@ -193,7 +196,12 @@ func (m *Monitor) handleChatMessage(data EventData, isQuestion bool) []pendingEm
 		pending = append(pending, ev)
 	}
 
-	return pending
+	reevalDonor := ""
+	if m.hasPendingGiftCorrelationLocked(senderKey, now) {
+		reevalDonor = senderKey
+	}
+
+	return pending, reevalDonor
 }
 
 func (m *Monitor) handleTargetGift(data EventData) {

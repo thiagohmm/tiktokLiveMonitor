@@ -188,9 +188,10 @@ type Monitor struct {
 	enqueteSeq         uint64
 
 	// Random Forest para correlação Presente↔Pergunta (lock-free na leitura).
-	rfForest           atomic.Pointer[correlationrf.Forest]
-	recentCorrelations map[string]storedCorrelation
-	recentCorrOrder    []string
+	rfForest                atomic.Pointer[correlationrf.Forest]
+	recentCorrelations      map[string]storedCorrelation
+	recentCorrOrder         []string
+	pendingGiftCorrelations []pendingGiftCorrelation
 }
 
 func New() (*Monitor, error) {
