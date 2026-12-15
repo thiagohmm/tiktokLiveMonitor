@@ -28,9 +28,6 @@ func (db *DB) SaveCorrelationFeedbackBatch(orgID, groupID, source string, sample
 		return 0, model.ErrInvalidID
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin correlation feedback tx: %w", err)
@@ -109,9 +106,6 @@ func (db *DB) ListCorrelationSamples(orgID string, featureVersion, limit int) ([
 	if limit <= 0 || limit > maxStoredCorrelationSamplesPerOrg {
 		limit = maxStoredCorrelationSamplesPerOrg
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(`
 		SELECT org_id, group_id, candidate_slot, feature_version, features_json, label, source, created_at
 		FROM (
@@ -153,9 +147,6 @@ func (db *DB) CountCorrelationGroups(orgID string, featureVersion int) (int, err
 	if err != nil {
 		return 0, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var count int
 	if err := db.queryRow(
 		"SELECT COUNT(DISTINCT group_id) FROM correlation_samples WHERE org_id = ? AND feature_version = ?",
@@ -175,9 +166,6 @@ func (db *DB) SaveCorrelationModel(record model.CorrelationModelRecord) error {
 	if strings.TrimSpace(record.ModelJSON) == "" {
 		return model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err = db.exec(`
 		INSERT INTO correlation_models
 			(org_id, feature_version, sample_count, group_count, top1_accuracy, model_json, updated_at)
@@ -202,9 +190,6 @@ func (db *DB) GetCorrelationModel(orgID string, featureVersion int) (*model.Corr
 	if err != nil {
 		return nil, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var (
 		rec     model.CorrelationModelRecord
 		updated time.Time

@@ -437,7 +437,9 @@ async function doConnect(username) {
         try {
             const user = getUser(data);
             const giftType = resolveGiftType(data);
-            const repeatEnd = asBool(data.repeatEnd ?? data.repeat_end, true);
+            const rawRepeatEnd = asBool(data.repeatEnd ?? data.repeat_end, true);
+            // Presentes não-combo (giftType > 1) são sempre únicos e não dependem de repeatEnd.
+            const repeatEnd = rawRepeatEnd || giftType > 1;
             const repeatCount = Number(data.repeatCount ?? data.repeat_count ?? 1) || 1;
             const rawGiftName = resolveRawGiftName(data);
             const giftName = resolveGiftName(data);

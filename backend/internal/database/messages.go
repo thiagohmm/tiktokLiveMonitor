@@ -24,9 +24,6 @@ func (db *DB) AddUserMessageDedup(ref model.LiveRef, uniqueID, username, message
 		return nil
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	// Check if message already exists for this user in this session.
 	var count int
 	err := db.queryRow(
@@ -77,9 +74,6 @@ func (db *DB) BatchAddUserMessages(entries []UserMessageEntry) error {
 	if len(entries) == 0 {
 		return nil
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	tx, err := db.conn.Begin()
 	if err != nil {
@@ -146,9 +140,6 @@ func (db *DB) GetUserMessages(orgID, uniqueID string) ([]model.UserMessage, erro
 	if uniqueID == "" {
 		return nil, model.ErrUniqueIDRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT id, live_name, uniqueId, username, message, timestamp FROM user_messages WHERE "+orgSessions+" AND LOWER(uniqueId) = ? ORDER BY timestamp DESC",
 		orgID, uniqueID,
@@ -176,9 +167,6 @@ func (db *DB) GetSessionUserMessages(liveID string) ([]model.UserMessage, error)
 	if liveID == "" {
 		return []model.UserMessage{}, nil
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	rows, err := db.query(
 		`SELECT id, live_name, uniqueId, username, message, timestamp
@@ -214,9 +202,6 @@ func (db *DB) GetUserMessagesRecent(orgID, uniqueID string, limit int) ([]model.
 	if uniqueID == "" {
 		return nil, model.ErrUniqueIDRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	query := "SELECT id, live_name, uniqueId, username, message, timestamp FROM user_messages WHERE " + orgSessions + " AND LOWER(uniqueId) = ? ORDER BY timestamp DESC"
 	if limit > 0 {
 		query += " LIMIT ?"

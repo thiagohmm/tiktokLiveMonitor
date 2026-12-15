@@ -11,9 +11,6 @@ func (db *DB) AddShare(ref model.LiveRef, uniqueID, nickname string) error {
 	if !ref.Valid() {
 		return model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if _, err := db.exec(
 		"INSERT INTO shares (live_id, live_name, uniqueId, nickname) VALUES (?, ?, ?, ?)",
 		ref.ID, strings.TrimSpace(ref.Name), uniqueID, nickname,
@@ -30,9 +27,6 @@ func (db *DB) AddLike(ref model.LiveRef, uniqueID, nickname string, likeCount in
 	if !ref.Valid() {
 		return model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if likeCount < 1 {
 		likeCount = 1
 	}
@@ -56,9 +50,6 @@ func (db *DB) UpsertRoomLikeTotal(ref model.LiveRef, total int64) error {
 	if total <= 0 {
 		return nil
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if err := db.upsertRoomLikeTotal(ref, total); err != nil {
 		return fmt.Errorf("upsert room like total: %w", err)
 	}
@@ -73,9 +64,6 @@ func (db *DB) LikeTotals(orgID, liveName string) (int64, int64, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var roomTotal int64
 	if err := db.queryRow(
 		"SELECT COALESCE(MAX(total), 0) FROM room_like_totals WHERE "+orgSessions+" AND live_name = ?", orgID, liveName,
@@ -102,9 +90,6 @@ func (db *DB) GetUserShareCount(orgID, uniqueID string) (int, error) {
 	if uniqueID == "" {
 		return 0, model.ErrUniqueIDRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var count int
 	err = db.queryRow(
 		"SELECT COUNT(*) FROM shares WHERE "+orgSessions+" AND LOWER(uniqueId) = ?",
@@ -126,9 +111,6 @@ func (db *DB) GetUserLikeTotal(orgID, uniqueID string) (int64, error) {
 	if uniqueID == "" {
 		return 0, model.ErrUniqueIDRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var total int64
 	err = db.queryRow(
 		"SELECT COALESCE(SUM(like_count), 0) FROM likes WHERE "+orgSessions+" AND LOWER(uniqueId) = ?",

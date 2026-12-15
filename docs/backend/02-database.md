@@ -129,7 +129,6 @@ Abaixo, os métodos agrupados pela interface que satisfazem.
 | `GetTodayAnomalyLogs(liveName string)` | Logs de hoje (`day = date('now')`). Usado no restore de sessão. |
 | `ClearHistory() (int64, error)` | Apaga **todos** os `anomaly_logs`; retorna linhas afetadas. |
 | `DeleteModeration(id int64) (int64, error)` | Remove um log por id. |
-| `CleanupOldAnomalies() (int64, error)` | Remove registros anteriores a hoje. |
 
 ### UserMessageRepository
 | Método | Descrição |

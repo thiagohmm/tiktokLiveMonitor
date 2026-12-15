@@ -37,8 +37,13 @@ func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 		}
 
 	case "new-chat-message":
+		comment := strings.TrimSpace(asString(data["comment"]))
+		isQuestion := false
+		if comment != "" {
+			isQuestion = classifyQuestionGate(comment)
+		}
 		m.mu.Lock()
-		pending := m.handleChatMessage(data)
+		pending := m.handleChatMessage(data, isQuestion)
 		m.mu.Unlock()
 		for _, p := range pending {
 			m.emit(p.eventType, p.data)
@@ -100,7 +105,7 @@ func (m *Monitor) handleBridgeEvent(eventType string, data EventData) {
 // handleChatMessage muta o estado interno e retorna eventos pendentes.
 // DEVE ser chamada com m.mu travado. NUNCA chame m.emit aqui dentro
 // (emit trava m.mu e causaria deadlock — sync.Mutex não é reentrante).
-func (m *Monitor) handleChatMessage(data EventData) []pendingEmit {
+func (m *Monitor) handleChatMessage(data EventData, isQuestion bool) []pendingEmit {
 	var pending []pendingEmit
 
 	comment := asString(data["comment"])
@@ -153,7 +158,7 @@ func (m *Monitor) handleChatMessage(data EventData) []pendingEmit {
 		m.chatBuffer = m.chatBuffer[1:]
 	}
 
-	if classifyQuestionGate(comment) {
+	if isQuestion {
 		m.questionBuffer = append(m.questionBuffer, QuestionEntry{
 			UniqueID:   user.UniqueID,
 			Nickname:   user.Nickname,
@@ -204,16 +209,13 @@ func (m *Monitor) handleTargetGift(data EventData) {
 		return
 	}
 	repeatCount, _ := toInt(data["repeatCount"])
-	qualified, isPinned := m.consumeTargetGift(uniqueID, giftName, repeatCount, rawGiftName)
-	if !qualified {
+	qualifiedBatches, isPinned := m.consumeTargetGift(uniqueID, giftName, repeatCount, rawGiftName)
+	if qualifiedBatches <= 0 {
 		return
 	}
-	data["isRed"] = isPinned
 	// "Fura fila" por tipo de presente: entradas criadas para este evento
 	// já nascem com is_priority=TRUE (priority_at = received_at).
-	data["isPriority"] = m.targetGiftPriority(giftName, rawGiftName)
-
-	m.emit(EventGiftUser, data)
+	isPriority := m.targetGiftPriority(giftName, rawGiftName)
 
 	giftType, _ := toInt(data["giftType"])
 	repeatEnd := truthy(data["repeatEnd"])
@@ -237,5 +239,12 @@ func (m *Monitor) handleTargetGift(data EventData) {
 		IsFollower:      user.IsFollower,
 		StreakStartedAt: streakStarted,
 	}
-	go m.correlateGiftWithQuestion(gift)
+
+	for range qualifiedBatches {
+		entry := cloneEventData(data)
+		entry["isRed"] = isPinned
+		entry["isPriority"] = isPriority
+		m.emit(EventGiftUser, entry)
+		go m.correlateGiftWithQuestion(gift)
+	}
 }

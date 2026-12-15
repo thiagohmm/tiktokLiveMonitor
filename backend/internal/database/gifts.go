@@ -13,9 +13,6 @@ func (db *DB) AddGift(ref model.LiveRef, uniqueID, nickname, giftName string, re
 	if !ref.Valid() {
 		return 0, model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	result, err := db.insertID(
 		"INSERT INTO gifts (live_id, live_name, uniqueId, nickname, gift_name, repeat_count, gift_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
 		ref.ID, strings.TrimSpace(ref.Name), uniqueID, nickname, giftName, repeatCount, giftType,
@@ -35,9 +32,6 @@ func (db *DB) GetRecentGifts(orgID, liveName string, limit int) ([]model.Gift, e
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT id, live_name, uniqueId, nickname, gift_name, repeat_count, gift_type, timestamp FROM gifts WHERE "+orgSessions+" AND live_name = ? ORDER BY timestamp DESC LIMIT ?",
 		orgID, liveName, limit,
@@ -68,9 +62,6 @@ func (db *DB) GetGiftsByUser(orgID, uniqueID string) ([]model.Gift, error) {
 	if uniqueID == "" {
 		return nil, model.ErrUniqueIDRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT id, live_name, uniqueId, nickname, gift_name, repeat_count, gift_type, timestamp FROM gifts WHERE "+orgSessions+" AND LOWER(uniqueId) = ? ORDER BY timestamp DESC",
 		orgID, uniqueID,
@@ -100,9 +91,6 @@ func (db *DB) GetGiftSummary(orgID string) (map[string]map[string]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT uniqueId, nickname, gift_name, SUM(repeat_count) as total FROM gifts WHERE "+orgSessions+" GROUP BY uniqueId, nickname, gift_name ORDER BY total DESC",
 		orgID,
@@ -133,9 +121,6 @@ func (db *DB) ClearGifts(orgID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	result, err := db.exec("DELETE FROM gifts WHERE "+orgSessions, orgID)
 	if err != nil {
 		return 0, fmt.Errorf("clear gifts: %w", err)
@@ -150,9 +135,6 @@ func (db *DB) GetSessionGifts(liveID string) ([]model.Gift, error) {
 	if liveID == "" {
 		return nil, model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT id, live_name, uniqueId, nickname, gift_name, repeat_count, gift_type, timestamp FROM gifts WHERE live_id = ? ORDER BY id ASC",
 		liveID,

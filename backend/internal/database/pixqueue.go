@@ -42,9 +42,6 @@ func (db *DB) UpsertPixSession(orgID, sessionName, status, mePhone, meJID string
 		connected = connectedAt.UTC().Format(time.RFC3339Nano)
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if _, err := db.exec(
 		`INSERT INTO pix_whatsapp_sessions
 			(org_id, session_name, status, me_phone, me_jid, connected_at, updated_at)
@@ -64,16 +61,11 @@ func (db *DB) UpsertPixSession(orgID, sessionName, status, mePhone, meJID string
 
 // GetPixSessionByOrg returns the owner's session or ErrPixNotFound.
 func (db *DB) GetPixSessionByOrg(orgID string) (model.PixWhatsAppSession, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	return db.getPixSessionByOrgLocked(strings.TrimSpace(orgID))
 }
 
 // GetPixSessionByName resolves the owner from a WAHA session name.
 func (db *DB) GetPixSessionByName(sessionName string) (model.PixWhatsAppSession, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	row := db.queryRow(pixSessionSelect+` WHERE session_name = ?`, strings.TrimSpace(sessionName))
 	return scanPixSession(row)
 }
@@ -135,9 +127,6 @@ func (db *DB) UpsertPixContact(orgID, phoneE164, jid, pushName string, at time.T
 	}
 	ts := pixTimestamp(at)
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if _, err := db.exec(
 		`INSERT INTO pix_contacts
 			(org_id, phone_e164, whatsapp_jid, push_name, first_contact_at, last_contact_at)
@@ -155,9 +144,6 @@ func (db *DB) UpsertPixContact(orgID, phoneE164, jid, pushName string, at time.T
 
 // GetPixContactByID returns one contact of the owner or ErrPixNotFound.
 func (db *DB) GetPixContactByID(orgID string, id int64) (model.PixContact, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	row := db.queryRow(pixContactSelect+` WHERE org_id = ? AND id = ?`, strings.TrimSpace(orgID), id)
 	return scanPixContact(row)
 }
@@ -170,9 +156,6 @@ func (db *DB) SetPixContactName(orgID string, contactID int64, pushName string) 
 	if pushName == "" {
 		return nil
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err := db.exec(
 		`UPDATE pix_contacts SET push_name = ?
 		 WHERE org_id = ? AND id = ? AND push_name = ''`,
@@ -211,9 +194,6 @@ func scanPixContact(row *sql.Row) (model.PixContact, error) {
 
 // GetPendingPixTicket returns the open ticket of a contact, or ErrPixNotFound.
 func (db *DB) GetPendingPixTicket(orgID string, contactID int64) (model.PixTicket, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	row := db.queryRow(pixTicketSelect+`
 		 AND t.contact_id = ? AND t.status = 'pending'`,
 		strings.TrimSpace(orgID), contactID)
@@ -227,9 +207,6 @@ func (db *DB) CreatePixTicket(orgID string, contactID int64, at time.Time) (int6
 		at = time.Now()
 	}
 	ts := pixTimestamp(at)
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	var id int64
 	err := db.queryRow(
@@ -272,9 +249,6 @@ func (db *DB) ListPixTickets(orgID, status string, limit int) ([]model.PixTicket
 		order = `t.answered_at DESC NULLS LAST, t.id DESC`
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(pixTicketSelect+` AND t.status = ? ORDER BY `+order+` LIMIT ?`,
 		strings.TrimSpace(orgID), status, limit)
 	if err != nil {
@@ -295,9 +269,6 @@ func (db *DB) ListPixTickets(orgID, status string, limit int) ([]model.PixTicket
 
 // GetPixTicket returns one ticket of the owner or ErrPixNotFound.
 func (db *DB) GetPixTicket(orgID string, id int64) (model.PixTicket, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	row := db.queryRow(pixTicketSelect+` AND t.id = ?`, strings.TrimSpace(orgID), id)
 	return scanPixTicket(row)
 }
@@ -308,9 +279,6 @@ func (db *DB) MarkPixTicketAnswered(orgID string, id int64, answeredBy string, a
 		at = time.Now()
 	}
 	orgID = strings.TrimSpace(orgID)
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	res, err := db.exec(
 		`UPDATE pix_tickets SET status = 'answered', answered_at = ?, answered_by = ?
@@ -342,9 +310,6 @@ func (db *DB) MarkPixTicketAnswered(orgID string, id int64, answeredBy string, a
 
 // MarkPixTicketReceipt flags the ticket as having at least one stored receipt.
 func (db *DB) MarkPixTicketReceipt(orgID string, id int64, at time.Time) error {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err := db.exec(
 		`UPDATE pix_tickets SET has_receipt = TRUE, last_message_at = GREATEST(last_message_at, ?)
 		 WHERE org_id = ? AND id = ?`,
@@ -360,9 +325,6 @@ func (db *DB) ListPixContactHistory(orgID string, contactID int64, limit int) ([
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(pixTicketSelect+`
 		 AND t.contact_id = ? AND t.status = 'answered'
 		 ORDER BY t.answered_at DESC NULLS LAST, t.id DESC LIMIT ?`,
@@ -385,9 +347,6 @@ func (db *DB) ListPixContactHistory(orgID string, contactID int64, limit int) ([
 
 // MarkPixAutoReplySent records that the unsupported-type auto reply was sent.
 func (db *DB) MarkPixAutoReplySent(orgID string, ticketID int64, at time.Time) error {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err := db.exec(
 		`UPDATE pix_tickets SET auto_reply_sent_at = ?
 		 WHERE org_id = ? AND id = ? AND auto_reply_sent_at IS NULL`,
@@ -401,9 +360,6 @@ func (db *DB) MarkPixAutoReplySent(orgID string, ticketID int64, at time.Time) e
 // GetPixTicketPaidTotal sums the receipt values extracted so far for the
 // ticket, in cents. Messages without an extracted value (-1/0) never count.
 func (db *DB) GetPixTicketPaidTotal(orgID string, ticketID int64) (int64, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var total int64
 	err := db.queryRow(
 		`SELECT COALESCE(SUM(media_value_cents), 0) FROM pix_messages
@@ -419,9 +375,6 @@ func (db *DB) GetPixTicketPaidTotal(orgID string, ticketID int64) (int64, error)
 // DeleteEmptyPixTicket removes a pending ticket without any message. Returns
 // true when a row went away.
 func (db *DB) DeleteEmptyPixTicket(orgID string, ticketID int64) (bool, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	res, err := db.exec(
 		`DELETE FROM pix_tickets
 		 WHERE org_id = ? AND id = ? AND status = 'pending'
@@ -441,9 +394,6 @@ func (db *DB) DeleteEmptyPixTicket(orgID string, ticketID int64) (bool, error) {
 
 // ListPixValueRules returns the owner's accepted PIX amounts in cents, sorted.
 func (db *DB) ListPixValueRules(orgID string) ([]int64, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		`SELECT value_cents FROM pix_value_rules WHERE org_id = ? ORDER BY value_cents ASC`,
 		strings.TrimSpace(orgID))
@@ -469,9 +419,6 @@ func (db *DB) ReplacePixValueRules(orgID string, cents []int64) error {
 	if orgID == "" {
 		return fmt.Errorf("owner is required")
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return fmt.Errorf("begin replace pix value rules: %w", err)
@@ -568,9 +515,6 @@ func (db *DB) AddPixMessage(m model.PixMessage) (int64, bool, error) {
 		m.CreatedAt = pixTimestamp(time.Now())
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var id int64
 	value := m.MediaValueCents
 	if value <= 0 {
@@ -600,9 +544,6 @@ func (db *DB) ListPixMessages(orgID string, ticketID int64, limit int) ([]model.
 	if limit < 1 || limit > 500 {
 		limit = 200
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(pixMessageSelect+`
 		 WHERE org_id = ? AND ticket_id = ?
 		 ORDER BY created_at ASC, id ASC LIMIT ?`,
@@ -625,9 +566,6 @@ func (db *DB) ListPixMessages(orgID string, ticketID int64, limit int) ([]model.
 
 // GetPixMessageForMedia returns one message for the media endpoint.
 func (db *DB) GetPixMessageForMedia(orgID string, id int64) (model.PixMessage, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	row := db.queryRow(pixMessageSelect+` WHERE org_id = ? AND id = ?`,
 		strings.TrimSpace(orgID), id)
 	return scanPixMessage(row)
@@ -638,9 +576,6 @@ func (db *DB) ListActivePixMedia(orgID string, limit int) ([]model.PixMessage, e
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(pixMessageSelect+`
 		 WHERE org_id = ? AND media_path != '' AND media_deleted_at IS NULL
 		 ORDER BY id ASC LIMIT ?`,
@@ -666,9 +601,6 @@ func (db *DB) MarkPixMediaDeleted(orgID string, id int64, at time.Time, reason s
 	if at.IsZero() {
 		at = time.Now()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err := db.exec(
 		`UPDATE pix_messages SET media_deleted_at = ?, media_delete_reason = ?
 		 WHERE org_id = ? AND id = ? AND media_deleted_at IS NULL`,

@@ -254,12 +254,6 @@ func (m *Monitor) GetState() State {
 	}
 }
 
-func (m *Monitor) GetSettings() Settings {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.settings
-}
-
 func (m *Monitor) SetSettings(s Settings) {
 	s.SorteioAudience = NormalizeSorteioAudience(s.SorteioAudience)
 	m.mu.Lock()
@@ -451,12 +445,6 @@ func (m *Monitor) pruneQuestions(now int64) {
 	if len(m.questionBuffer) > questionBufferMax {
 		m.questionBuffer = m.questionBuffer[len(m.questionBuffer)-questionBufferMax:]
 	}
-}
-
-func (m *Monitor) PruneQuestions(now int64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.pruneQuestions(now)
 }
 
 func (m *Monitor) IsPinnedUser(uid string) bool {

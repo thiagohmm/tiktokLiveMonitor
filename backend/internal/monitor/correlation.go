@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
@@ -669,6 +670,8 @@ func reversedEntries(in []QuestionEntry) []QuestionEntry {
 	return out
 }
 
+var correlationSeq atomic.Uint64
+
 func correlationIDFor(gift GiftPayload, now int64) string {
 	user := normalizeID(gift.UniqueID)
 	if user == "" {
@@ -677,17 +680,7 @@ func correlationIDFor(gift GiftPayload, now int64) string {
 	if user == "" {
 		user = "anon"
 	}
-	return fmt.Sprintf("corr-%s-%d-%d", user, now, now%100000)
-}
-
-func displayUser(uniqueID, nickname string) string {
-	if nickname != "" {
-		return nickname
-	}
-	if uniqueID != "" {
-		return uniqueID
-	}
-	return "-"
+	return fmt.Sprintf("corr-%s-%d-%d", user, now, correlationSeq.Add(1))
 }
 
 func logCorrelation(event string, gift GiftPayload, pick *correlationPick) {

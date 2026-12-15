@@ -19,9 +19,6 @@ func (db *DB) AddTargetGiftHistory(ref model.LiveRef, uniqueID, nickname, giftNa
 	if receivedAt.IsZero() {
 		receivedAt = time.Now()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var priorityAt any
 	if priority {
 		priorityAt = receivedAt.UTC().Format(time.RFC3339Nano)
@@ -54,9 +51,6 @@ func (db *DB) MarkTargetGiftAnswered(orgID string, id int64, responseType string
 	if answeredAt.IsZero() {
 		answeredAt = time.Now()
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	var owned int
 	if err := db.queryRow(
@@ -94,9 +88,6 @@ func (db *DB) SetTargetGiftPriority(orgID string, id int64, priority bool, at ti
 	if at.IsZero() {
 		at = time.Now()
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	var (
 		query string
@@ -138,9 +129,6 @@ func (db *DB) GetRecentTargetGiftHistory(orgID, liveName string, limit int) ([]m
 	if limit < 1 || limit > 500 {
 		limit = 50
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var rows *sql.Rows
 	if strings.TrimSpace(liveName) == "" {
 		rows, err = db.query(
@@ -192,9 +180,6 @@ func (db *DB) GetPendingTargetGiftHistory(orgID, liveName string, limit int) ([]
 	if liveName == "" {
 		return []model.TargetGiftHistory{}, nil
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	rows, err := db.query(
 		`SELECT id, live_name, uniqueId, nickname, gift_name, received_at, answered_at, response_type, is_priority, priority_at

@@ -74,6 +74,8 @@ services:
       # até COMPOSE_PROFILES=forecast.
       FORECAST_ENABLED: ${FORECAST_ENABLED:-1}
       FORECAST_MIN_MINUTES: ${FORECAST_MIN_MINUTES:-2}
+      # Classificador de perguntas Char-CNN: off | shadow | on.
+      QUESTION_CLASSIFIER: ${QUESTION_CLASSIFIER:-shadow}
     ports:
       - "${TLM_BACKEND_PORT:-3001}:3001"
     depends_on:

@@ -3,6 +3,7 @@ package monitor
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/questionclassifier"
 )
@@ -44,4 +45,27 @@ func TestQuestionGateModesAndFallback(t *testing.T) {
 	if got := classifyQuestionGateWith("obrigada mama amei a live", "on", brokenLoader); got != false {
 		t.Fatalf("fallback on broken model must use regex (false), got %v", got)
 	}
+}
+
+func TestQuestionGateAsyncShadow(t *testing.T) {
+	t.Setenv("QUESTION_CLASSIFIER", "shadow")
+	resetQuestionShadowStatsForTest()
+
+	implicitQ := "Coração de Dedo enviado, vai voltar comigo"
+	if got := classifyQuestionGate(implicitQ); got != false {
+		t.Fatalf("async shadow: regex must remain authoritative (false), got %v", got)
+	}
+
+	// Wait briefly for the bounded background worker to record the divergence.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := GetQuestionShadowStats(); st.Total >= 1 {
+			if st.ModelOnly != 1 || len(st.RecentDivergences) != 1 {
+				t.Fatalf("async shadow expected 1 modelOnly divergence, got %+v", st)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("async shadow worker did not record stats in time: %+v", GetQuestionShadowStats())
 }

@@ -12,10 +12,11 @@ func TestTargetGiftQuantities(t *testing.T) {
 		counts   []int
 		want     []int
 	}{
-		{"legacy default", 0, []int{1, 3}, []int{1, 2}},
+		{"legacy default", 0, []int{1, 3}, []int{1, 4}},
+		{"combo of 2 emits 2 entries", 1, []int{2}, []int{2}},
 		{"separate sends", 2, []int{1, 1, 1, 1}, []int{0, 1, 1, 2}},
 		{"combo and remainder", 2, []int{3, 1}, []int{1, 2}},
-		{"large batch keeps remainder", 3, []int{8, 1}, []int{1, 2}},
+		{"large batch emits multiple and keeps remainder", 3, []int{8, 1}, []int{2, 3}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,11 +46,11 @@ func TestTargetGiftProgressIsolation(t *testing.T) {
 	m.SetCurrentLive("live1")
 	steps := []struct {
 		user, gift string
-		want       bool
+		want       int
 	}{
-		{"ana", "Rosa", false}, {"bruno", "Rosa", false},
-		{"ana", "Dino", false}, {"ana", "Rosa", true},
-		{"bruno", "Rosa", true}, {"ana", "Dino", true},
+		{"ana", "Rosa", 0}, {"bruno", "Rosa", 0},
+		{"ana", "Dino", 0}, {"ana", "Rosa", 1},
+		{"bruno", "Rosa", 1}, {"ana", "Dino", 1},
 	}
 	for _, step := range steps {
 		if got, _ := m.consumeTargetGift(step.user, step.gift, 1); got != step.want {
@@ -58,12 +59,12 @@ func TestTargetGiftProgressIsolation(t *testing.T) {
 	}
 	m.consumeTargetGift("ana", "Rosa", 1)
 	m.SetCurrentLive("LIVE1")
-	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); !got {
+	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got != 1 {
 		t.Fatal("same live lost progress")
 	}
 	m.consumeTargetGift("ana", "Rosa", 1)
 	m.SetCurrentLive("live2")
-	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got {
+	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got != 0 {
 		t.Fatal("new live reused progress")
 	}
 }
@@ -81,11 +82,11 @@ func TestTargetGiftSettingsChange(t *testing.T) {
 				m.SetSettings(Settings{})
 			}
 			m.SetSettings(Settings{TargetGifts: []string{"Rosa"}, TargetGiftQuantities: map[string]int{"Rosa": 2}})
-			if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got {
+			if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got != 0 {
 				t.Fatal("changed target retained progress")
 			}
 			m.SetSettings(Settings{LogLevel: "debug", TargetGifts: []string{"Rosa"}, TargetGiftQuantities: map[string]int{"Rosa": 2}})
-			if got, _ := m.consumeTargetGift("ana", "Rosa", 1); !got {
+			if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got != 1 {
 				t.Fatal("unrelated settings lost progress")
 			}
 		})
@@ -151,7 +152,7 @@ func TestTargetGiftTimeoutDoesNotCountLateFinalTwice(t *testing.T) {
 	if any, target := collector.counts(); any != 1 || target != 0 {
 		t.Fatalf("late final counted twice: any=%d target=%d", any, target)
 	}
-	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); !got {
+	if got, _ := m.consumeTargetGift("ana", "Rosa", 1); got != 1 {
 		t.Fatal("timeout lost accumulated gift")
 	}
 }

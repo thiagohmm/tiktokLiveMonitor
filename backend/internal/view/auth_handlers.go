@@ -390,6 +390,9 @@ func (s *HTTPServer) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "falha ao encerrar sessão")
 		return
 	}
+	if user, ok := auth.UserFromContext(r.Context()); ok && user != nil && user.ID != "" {
+		s.kickSSE("", user.ID)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     auth.AccessTokenCookie,
 		Value:    "",

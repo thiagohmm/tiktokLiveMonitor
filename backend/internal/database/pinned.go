@@ -38,9 +38,6 @@ func (db *DB) AddPinnedComment(ref model.LiveRef, uniqueID, nickname, comment, p
 		}
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if pinID != "" {
 		var existing int64
 		err := db.queryRow(
@@ -93,9 +90,6 @@ func (db *DB) GetRecentPinnedComments(orgID, liveName string, limit int) ([]mode
 	if limit < 1 || limit > 200 {
 		limit = 15
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var rows *sql.Rows
 	if strings.TrimSpace(liveName) == "" {
 		rows, err = db.query(

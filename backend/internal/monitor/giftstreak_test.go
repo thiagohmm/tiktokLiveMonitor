@@ -65,8 +65,29 @@ func TestGiftStreakHeldUntilFinalEvent(t *testing.T) {
 		"uniqueId": "u1", "giftId": "5832", "giftName": "Rosa",
 		"repeatCount": float64(3), "repeatEnd": true,
 	})
+	if n, target := col.counts(); n != 1 || target != 3 {
+		t.Fatalf("esperava 1 any + 3 target (repeatCount=3), got %d/%d", n, target)
+	}
+}
+
+func TestNonComboGiftSettlesImmediately(t *testing.T) {
+	withFastStreakTimeout(t)
+	m, _ := New()
+	m.SetSettings(Settings{TargetGifts: []string{"Perfume"}})
+	col := &giftCollector{}
+	m.OnEvent(col.handler)
+
+	// Presente não-combo (giftType=2) com repeatEnd=false deve liquidar imediatamente.
+	m.handleBridgeEvent(EventAnyGift, EventData{
+		"uniqueId": "u2", "giftId": "9999", "giftName": "Perfume",
+		"giftType": float64(2), "repeatCount": float64(1), "repeatEnd": false,
+	})
+	m.handleBridgeEvent(EventGiftUser, EventData{
+		"uniqueId": "u2", "giftId": "9999", "giftName": "Perfume",
+		"giftType": float64(2), "repeatCount": float64(1), "repeatEnd": false,
+	})
 	if n, target := col.counts(); n != 1 || target != 1 {
-		t.Fatalf("esperava 1 any + 1 target, got %d/%d", n, target)
+		t.Fatalf("presente não-combo deve liquidar imediatamente (1/1), got %d/%d", n, target)
 	}
 }
 
@@ -83,7 +104,7 @@ func TestGiftStreakSettledByTimeoutWhenFinalLost(t *testing.T) {
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if n, target := col.counts(); n == 1 && target == 1 {
+		if n, target := col.counts(); n == 1 && target == 2 {
 			break
 		}
 		if time.Now().After(deadline) {

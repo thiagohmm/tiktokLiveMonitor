@@ -15,9 +15,6 @@ func (db *DB) GetFalsePositiveComments(limit int) ([]string, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		`SELECT comment, MAX(timestamp) AS latest FROM false_positives
 		 WHERE expected = 'NAO' GROUP BY comment ORDER BY latest DESC LIMIT ?`,
@@ -48,9 +45,6 @@ func (db *DB) LogAnomaly(ref model.LiveRef, comment string, isAnomaly bool, cate
 	now := time.Now()
 	day := now.UTC().Format("2006-01-02")
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	_, err := db.exec(
 		`INSERT INTO anomaly_logs (live_id, live_name, day, uniqueId, comment, is_anomaly, category)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -71,9 +65,6 @@ func (db *DB) GetRecentModerations(orgID string, limit int) ([]model.AnomalyLog,
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		`SELECT id, live_name, day, timestamp, uniqueId, comment, is_anomaly, category
 		 FROM anomaly_logs WHERE `+orgSessions+` ORDER BY timestamp DESC LIMIT ?`,
@@ -106,9 +97,6 @@ func (db *DB) GetAnomalyLogsByLiveName(orgID, liveName string) ([]model.AnomalyL
 	if err != nil {
 		return nil, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		"SELECT id, live_name, day, timestamp, uniqueId, comment, is_anomaly, category FROM anomaly_logs WHERE "+orgSessions+" AND live_name = ?",
 		orgID, liveName,
@@ -143,9 +131,6 @@ func (db *DB) GetAnomalyLogsByUser(orgID, uniqueID string, limit int) ([]model.A
 		limit = 50
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		`SELECT id, live_name, day, timestamp, uniqueId, comment, is_anomaly, category
 		 FROM anomaly_logs
@@ -176,9 +161,6 @@ func (db *DB) ClearHistory(orgID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	result, err := db.exec("DELETE FROM anomaly_logs WHERE "+orgSessions, orgID)
 	if err != nil {
 		return 0, fmt.Errorf("clear history: %w", err)
@@ -195,24 +177,9 @@ func (db *DB) DeleteModeration(orgID string, id int64) (int64, error) {
 	if id <= 0 {
 		return 0, model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	result, err := db.exec("DELETE FROM anomaly_logs WHERE id = ? AND "+orgSessions, id, orgID)
 	if err != nil {
 		return 0, fmt.Errorf("delete moderation: %w", err)
-	}
-	return result.RowsAffected()
-}
-
-// CleanupOldAnomalies removes records older than today.
-func (db *DB) CleanupOldAnomalies() (int64, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
-	result, err := db.exec("DELETE FROM anomaly_logs WHERE day < date('now')")
-	if err != nil {
-		return 0, fmt.Errorf("cleanup anomalies: %w", err)
 	}
 	return result.RowsAffected()
 }
@@ -224,9 +191,6 @@ func (db *DB) GetSessionAnomalyLogs(liveID string) ([]model.AnomalyLog, error) {
 	if liveID == "" {
 		return []model.AnomalyLog{}, nil
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(
 		`SELECT id, live_name, day, timestamp, uniqueId, comment, is_anomaly, category
 		 FROM anomaly_logs

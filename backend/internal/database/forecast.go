@@ -22,8 +22,6 @@ func (db *DB) AddMinuteMetrics(orgID, liveID string, bucket time.Time, messages,
 		return model.ErrInvalidID
 	}
 	bucket = bucket.UTC().Truncate(time.Minute)
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	_, err = db.exec(
 		`INSERT INTO live_minute_metrics
 			(org_id, live_id, bucket, messages, likes, shares, gift_units, gift_diamonds)
@@ -102,8 +100,6 @@ func (db *DB) ReplaceForecast(orgID, liveID, version string, computed time.Time,
 	if computed.IsZero() {
 		computed = time.Now().UTC()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return fmt.Errorf("begin forecast: %w", err)

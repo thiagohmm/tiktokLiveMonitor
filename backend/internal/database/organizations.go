@@ -79,9 +79,6 @@ func (db *DB) CreateOrganization(name string, maxLives int) (model.Organization,
 		return model.Organization{}, err
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if _, err := db.exec(
 		`INSERT INTO organizations (id, name, max_lives) VALUES (?, ?, ?)`, id, name, maxLives); err != nil {
 		return model.Organization{}, fmt.Errorf("insert organization: %w", err)
@@ -95,8 +92,6 @@ func (db *DB) GetOrganization(id string) (model.Organization, error) {
 	if id == "" {
 		return model.Organization{}, model.ErrOrgNotFound
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	return db.getOrganizationLocked(id)
 }
 
@@ -113,9 +108,6 @@ func (db *DB) getOrganizationLocked(id string) (model.Organization, error) {
 
 // ListOrganizations returns every organization, by name.
 func (db *DB) ListOrganizations() ([]model.Organization, error) {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(orgSelect + ` ORDER BY LOWER(o.name), o.id`)
 	if err != nil {
 		return nil, fmt.Errorf("list organizations: %w", err)
@@ -164,9 +156,6 @@ func (db *DB) UpdateOrganization(id string, name *string, maxLives *int, active 
 		args = append(args, *active)
 	}
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if len(sets) > 0 {
 		args = append(args, id)
 		res, err := db.exec(`UPDATE organizations SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
@@ -200,9 +189,6 @@ func (db *DB) GetMembership(userID string) (model.OrgMember, error) {
 	if userID == "" {
 		return model.OrgMember{}, model.ErrOrgNotFound
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	m, err := scanOrgMember(db.queryRow(orgMemberSelect+` WHERE user_id = ?`, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.OrgMember{}, model.ErrOrgNotFound
@@ -219,9 +205,6 @@ func (db *DB) ListOrgMembers(orgID string) ([]model.OrgMember, error) {
 	if orgID == "" {
 		return nil, model.ErrOrgRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	rows, err := db.query(orgMemberSelect+` WHERE org_id = ? ORDER BY role, LOWER(email), user_id`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("list organization members: %w", err)
@@ -256,9 +239,6 @@ func (db *DB) UpsertOrgMember(orgID, userID, email, role string) (model.OrgMembe
 	if orgID == model.DefaultOrgID {
 		return model.OrgMember{}, fmt.Errorf("a organização de legado não aceita membros (é exclusiva do admin da plataforma)")
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	if _, err := db.getOrganizationLocked(orgID); err != nil {
 		return model.OrgMember{}, err
@@ -323,9 +303,6 @@ func (db *DB) AssignLegacyLives(a model.LiveAssignment) (model.LiveAssignResult,
 	if len(ids) > maxAssignItems || len(names) > maxAssignItems {
 		return model.LiveAssignResult{}, fmt.Errorf("no máximo %d sessões ou lives por vez", maxAssignItems)
 	}
-
-	db.mu.Lock()
-	defer db.mu.Unlock()
 
 	tx, err := db.conn.Begin()
 	if err != nil {
@@ -447,9 +424,6 @@ func (db *DB) DeleteOrgMember(orgID, userID string) (bool, error) {
 	if orgID == "" || userID == "" {
 		return false, model.ErrOrgRequired
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	res, err := db.exec(`DELETE FROM organization_members WHERE org_id = ? AND user_id = ?`, orgID, userID)
 	if err != nil {
 		return false, fmt.Errorf("delete organization member: %w", err)

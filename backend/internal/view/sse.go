@@ -18,6 +18,7 @@ const (
 	sseEventBuffer       = 256
 	ssePingInterval      = 30 * time.Second
 	sseWriteTimeout      = 5 * time.Second
+	sseReauthInterval    = 10 * time.Second
 )
 
 var ssePing = []byte(": ping\n\n")
@@ -36,8 +37,9 @@ type sseClient struct {
 	// receives that organization's events.
 	orgID string
 	// userID lets a removed member be disconnected right away.
-	authorize func() bool
-	userID    string
+	authorize  func() bool
+	lastAuthAt time.Time
+	userID     string
 	w         http.ResponseWriter
 	flusher   http.Flusher
 	ch        chan []byte
@@ -69,9 +71,12 @@ func (c *sseClient) finish() {
 	})
 }
 
-func (c *sseClient) write(msg []byte) error {
-	if c.authorize != nil && !c.authorize() {
-		return fmt.Errorf("acesso encerrado")
+func (c *sseClient) write(msg []byte, forceAuth bool) error {
+	if c.authorize != nil && (forceAuth || time.Since(c.lastAuthAt) >= sseReauthInterval) {
+		if !c.authorize() {
+			return fmt.Errorf("acesso encerrado")
+		}
+		c.lastAuthAt = time.Now()
 	}
 	rc := http.NewResponseController(c.w)
 	_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
@@ -95,12 +100,12 @@ func (s *HTTPServer) sseWriteLoop(c *sseClient, ctx context.Context) {
 		case <-c.done:
 			return
 		case msg := <-c.ch:
-			if err := c.write(msg); err != nil {
+			if err := c.write(msg, false); err != nil {
 				s.dropSSEClient(c, "erro de escrita")
 				return
 			}
 		case <-ticker.C:
-			if err := c.write(ssePing); err != nil {
+			if err := c.write(ssePing, true); err != nil {
 				s.dropSSEClient(c, "keepalive falhou")
 				return
 			}
@@ -162,6 +167,7 @@ func (s *HTTPServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 	client := newSSEClient(t.OrgID, w, flusher)
 	client.userID = t.UserID
+	client.lastAuthAt = time.Now()
 	if s.auth.Enabled {
 		token := auth.TokenFromRequest(r)
 		client.authorize = func() bool {

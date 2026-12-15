@@ -26,6 +26,11 @@ type MessageCache interface {
 	Snapshot() []model.UserMessage
 }
 
+// LikeCache is an in-memory write-behind buffer for like bursts and room totals.
+type LikeCache interface {
+	Add(ref model.LiveRef, uniqueID, nickname string, likeCount int, roomTotal int64)
+}
+
 // AppController orchestrates all application services. Every tenant-facing
 // method takes the organization id (orgID) of the caller: settings, lives,
 // history and events of one organization are never visible to another.
@@ -34,6 +39,7 @@ type AppController struct {
 	monitorManager *monitor.Manager
 	repo           model.Repository
 	msgCache       MessageCache
+	likeCache      LikeCache
 	ranker         *ranking.Ranker
 	flagSeen       map[string]struct{}
 	flagSeenMu     sync.Mutex
@@ -959,13 +965,18 @@ func (c *AppController) HandleLikeEvent(data monitor.EventData) {
 		return
 	}
 	c.noteForecast(ref, forecast.Delta{Likes: likeCount})
+	roomTotal := int64(eventInt(data, "total", 0))
+	if c.likeCache != nil {
+		c.likeCache.Add(ref, uniqueID, nickname, likeCount, roomTotal)
+		return
+	}
 	if err := c.repo.AddLike(ref, uniqueID, nickname, likeCount); err != nil {
 		log.Printf("[Controller] Error storing like: %v", err)
 	}
 	// `total` é o contador acumulado de curtidas da SALA (autoritativo).
 	// O stream entrega apenas uma amostra dos eventos de like, então esse
 	// total é usado para calibrar a contagem por usuário no ranking.
-	if roomTotal := int64(eventInt(data, "total", 0)); roomTotal > 0 {
+	if roomTotal > 0 {
 		if err := c.repo.UpsertRoomLikeTotal(ref, roomTotal); err != nil {
 			log.Printf("[Controller] Error storing room like total: %v", err)
 		}
@@ -983,6 +994,11 @@ func (c *AppController) GetMonitorManager() *monitor.Manager { return c.monitorM
 // SetMessageCache enables write-behind caching for chat messages.
 func (c *AppController) SetMessageCache(mc MessageCache) {
 	c.msgCache = mc
+}
+
+// SetLikeCache enables write-behind batching for like events and room totals.
+func (c *AppController) SetLikeCache(lc LikeCache) {
+	c.likeCache = lc
 }
 
 // SetPixQueueService enables the Fila PIX (WhatsApp/WAHA + MinIO).

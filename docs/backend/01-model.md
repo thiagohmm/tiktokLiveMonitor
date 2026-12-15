@@ -168,7 +168,7 @@ ErrUniqueIDRequired  // "uniqueId is required"
 | Interface | Responsabilidade |
 |---|---|
 | `FeedbackRepository` | Consumo **somente-leitura** do feedback do usuário persistido pelo agente Python (`false_positives`): `GetFalsePositiveComments(limit)`. |
-| `AnomalyRepository` | Persistência de logs de moderação (`LogAnomaly`, `GetRecentModerations`, `GetRecentAnomalyLogs`, `GetAnomalyLogsByLiveName`, `GetAnomalyLogsByUser`, `GetTodayAnomalyLogs`, `ClearHistory`, `DeleteModeration`, `CleanupOldAnomalies`). |
+| `AnomalyRepository` | Persistência de logs de moderação (`LogAnomaly`, `GetRecentModerations`, `GetRecentAnomalyLogs`, `GetAnomalyLogsByLiveName`, `GetAnomalyLogsByUser`, `GetTodayAnomalyLogs`, `ClearHistory`, `DeleteModeration`). |
 | `UserMessageRepository` | Persistência de mensagens de usuário (`AddUserMessageDedup`, `GetUserMessages`, `GetUserMessagesRecent`, `GetAllUserMessages`, `GetTodayUserMessages`). |
 | `GiftRepository` | Persistência de presentes (`AddGift`, `GetRecentGifts`, `GetGiftsByUser`, `GetGiftSummary`, `GetGiftUnits`, `ClearGifts`). |
 | `TargetGiftHistoryRepository` | Histórico de presente-alvo recebido/respondido (`AddTargetGiftHistory`, `MarkTargetGiftAnswered`, `GetRecentTargetGiftHistory`, `GetPendingTargetGiftHistory`). |

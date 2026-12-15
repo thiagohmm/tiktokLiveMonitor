@@ -59,9 +59,6 @@ func OpenFromEnv() (*DB, error) {
 }
 
 func (db *DB) migratePostgres() error {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS false_positives (
 			id BIGSERIAL PRIMARY KEY,
@@ -645,7 +642,7 @@ func legacyLiveBackfill(table string) bool {
 //     blocking the application behind it.
 //
 // Every step checks what is already done, so a container restart in the middle
-// of the migration resumes instead of failing. Called with db.mu held by
+// of the migration resumes instead of failing. Called once during boot by
 // migratePostgres.
 func (db *DB) migrateLiveSessions() error {
 	ctx := context.Background()

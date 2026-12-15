@@ -67,9 +67,17 @@ func giftStreakKey(data EventData) string {
 	return user + "|" + id
 }
 
+func isImmediateGiftSettlement(data EventData) bool {
+	if truthy(data["repeatEnd"]) {
+		return true
+	}
+	giftType, _ := toInt(data["giftType"])
+	return giftType > 1
+}
+
 // handleGiftReceived processa "any-gift-received". Eventos liquidados
-// (repeatEnd=true) seguem direto; eventos intermediários de streak ficam
-// pendentes e são liquidados pelo evento final ou pelo timeout.
+// (repeatEnd=true ou presente não-combo giftType>1) seguem direto; eventos
+// intermediários de streak ficam pendentes até o evento final ou o timeout.
 func (m *Monitor) handleGiftReceived(data EventData) {
 	count, _ := toInt(data["repeatCount"])
 	if count < 1 {
@@ -94,7 +102,7 @@ func (m *Monitor) handleGiftReceived(data EventData) {
 		delete(m.giftStreaks, key)
 		st = nil
 	}
-	if truthy(data["repeatEnd"]) {
+	if isImmediateGiftSettlement(data) {
 		var startedAt int64
 		if st != nil && (st.groupID == "" || incomingGroup == "" || st.groupID == incomingGroup) {
 			startedAt = st.startedAt

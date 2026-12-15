@@ -55,17 +55,22 @@ func main() {
 		log.Fatalf("Failed to create monitor: %v", err)
 	}
 
-	// In-memory write-behind cache for user messages (batched DB writes).
+	// In-memory write-behind caches for user messages and likes (batched DB writes).
 	// Registered after repo.Close so the final flush runs before the DB closes.
 	msgCache := database.NewMessageCache(repo)
 	msgCache.Start()
 	defer msgCache.Stop()
+
+	likeCache := database.NewLikeCache(repo)
+	likeCache.Start()
+	defer likeCache.Stop()
 
 	// Controller layer: orchestrate services
 	// The controller owns the monitor manager (one monitor per organization
 	// and live; global cap in MAX_MONITORS, per-org cap in organizations).
 	ctrl := controller.NewAppController(mon, repo)
 	ctrl.SetMessageCache(msgCache)
+	ctrl.SetLikeCache(likeCache)
 	if forecast.Enabled() {
 		counter := forecast.NewCounter(repo)
 		counter.Start()
