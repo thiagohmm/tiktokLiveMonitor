@@ -69,6 +69,7 @@ const (
 type shadowJob struct {
 	comment string
 	regexQ  bool
+	done    chan struct{}
 }
 
 var (
@@ -88,6 +89,10 @@ func startShadowWorker() {
 		shadowQueue = make(chan shadowJob, shadowQueueCapacity)
 		go func() {
 			for job := range shadowQueue {
+				if job.done != nil {
+					close(job.done)
+					continue
+				}
 				evaluateShadowJob(job, questionclassifier.LoadEmbedded)
 			}
 		}()
@@ -174,6 +179,11 @@ func GetQuestionShadowStats() QuestionShadowSnapshot {
 }
 
 func resetQuestionShadowStatsForTest() {
+	if shadowQueue != nil {
+		done := make(chan struct{})
+		shadowQueue <- shadowJob{done: done}
+		<-done
+	}
 	defaultQuestionShadow.mu.Lock()
 	defer defaultQuestionShadow.mu.Unlock()
 	defaultQuestionShadow.total = 0
