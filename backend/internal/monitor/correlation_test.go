@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -296,5 +297,54 @@ func TestReactiveForwardCorrelationMatchesQuestionSentAfterGift(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected reactive forward correlation event after donor sent question")
+	}
+}
+
+func TestCorrelationAnalyzesLast10DonorMessagesDespiteChatFlood(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetSettings(Settings{TargetGifts: []string{"Rosa"}})
+
+	// Doador envia 12 mensagens: a 3ª é a pergunta real (dentro das últimas 10).
+	for i := 1; i <= 12; i++ {
+		msg := fmt.Sprintf("oi mensagem %d", i)
+		if i == 3 {
+			msg = "Ele ainda sente saudade de mim?"
+		}
+		m.handleBridgeEvent(EventChatMessage, EventData{
+			"uniqueId": "carla",
+			"nickname": "Carla",
+			"comment":  msg,
+		})
+	}
+	// Flood de 550 mensagens de outros espectadores expulsa tudo de Carla do chatBuffer global (cap 500).
+	for i := 0; i < 550; i++ {
+		m.handleBridgeEvent(EventChatMessage, EventData{
+			"uniqueId": fmt.Sprintf("viewer_%d", i),
+			"nickname": fmt.Sprintf("Viewer %d", i),
+			"comment":  "oi live linda",
+		})
+	}
+
+	gift := GiftPayload{GiftName: "Rosa", UniqueID: "carla", Nickname: "Carla", RepeatCount: 1, RepeatEnd: true}
+	hist := m.donorHistoryMessages("", "", gift)
+	if len(hist) != 10 {
+		t.Fatalf("expected 10 donor messages preserved, got %d", len(hist))
+	}
+	cands := collectGiftCandidatesWithHistory(gift, nil, nil, hist, time.Now().UnixMilli())
+	if len(cands) != 10 {
+		t.Fatalf("expected all 10 donor messages as candidates, got %d", len(cands))
+	}
+	foundQ := false
+	for _, c := range cands {
+		if c.Comment == "Ele ainda sente saudade de mim?" {
+			foundQ = true
+			break
+		}
+	}
+	if !foundQ {
+		t.Fatalf("expected real question among donor's last 10 messages, got %+v", cands)
 	}
 }

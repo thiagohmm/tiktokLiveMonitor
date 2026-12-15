@@ -161,6 +161,14 @@ func (m *Monitor) handleChatMessage(data EventData, isQuestion bool) ([]pendingE
 		m.chatBuffer = m.chatBuffer[1:]
 	}
 
+	m.recordUserMessageLocked(senderKey, QuestionEntry{
+		UniqueID:   user.UniqueID,
+		Nickname:   user.Nickname,
+		Comment:    comment,
+		Timestamp:  now,
+		IsFollower: user.IsFollower,
+	})
+
 	if isQuestion {
 		m.questionBuffer = append(m.questionBuffer, QuestionEntry{
 			UniqueID:   user.UniqueID,

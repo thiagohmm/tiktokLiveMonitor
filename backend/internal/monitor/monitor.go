@@ -192,6 +192,7 @@ type Monitor struct {
 	recentCorrelations      map[string]storedCorrelation
 	recentCorrOrder         []string
 	pendingGiftCorrelations []pendingGiftCorrelation
+	userRecentMessages      map[string][]QuestionEntry
 }
 
 func New() (*Monitor, error) {
@@ -209,6 +210,7 @@ func New() (*Monitor, error) {
 		enqueteIndex:        make(map[string]int),
 		enqueteVoters:       make(map[string]struct{}),
 		recentCorrelations:  make(map[string]storedCorrelation),
+		userRecentMessages:  make(map[string][]QuestionEntry),
 		settings: Settings{
 			ModerationEnabled:    true,
 			LogLevel:             "info",

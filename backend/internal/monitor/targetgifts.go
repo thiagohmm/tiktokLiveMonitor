@@ -31,6 +31,8 @@ func (m *Monitor) targetGiftPriority(giftNames ...string) bool {
 func (m *Monitor) setCurrentLiveLocked(username string) {
 	if normalizeID(m.currentUsername) != normalizeID(username) {
 		m.targetGiftProgress = nil
+		m.userRecentMessages = make(map[string][]QuestionEntry)
+		m.pendingGiftCorrelations = nil
 		// O id da sessão anterior pertence a outro streamer: não pode vazar
 		// para as escritas da nova live.
 		m.liveID = ""

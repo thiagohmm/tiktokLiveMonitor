@@ -20,6 +20,8 @@ import (
 const (
 	recentCorrelationsMax        = 120
 	maxCandidatesPerGift         = 14
+	maxDonorCandidates           = 10
+	maxTrackedChatUsers          = 2000
 	maxAlternativesShown         = 4
 	pendingGiftCorrelationWindow = 2 * time.Minute
 	pendingGiftCorrelationsMax   = 100
@@ -185,9 +187,11 @@ func (m *Monitor) evaluatePendingGiftForward(p pendingGiftCorrelation, now int64
 	recent := recentChatCandidatesLocked(m.chatBuffer, now)
 	tag := targetGiftTag(m.settings, p.gift.GiftName)
 	orgID := m.orgID
+	liveName := m.currentUsername
 	m.mu.Unlock()
 
-	candidates := collectGiftCandidates(p.gift, questions, recent, now)
+	donorHist := m.donorHistoryMessages(orgID, liveName, p.gift)
+	candidates := collectGiftCandidatesWithHistory(p.gift, questions, recent, donorHist, now)
 	if len(candidates) == 0 {
 		return
 	}
@@ -296,9 +300,11 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 	recent := recentChatCandidatesLocked(m.chatBuffer, evalAt)
 	tag := targetGiftTag(m.settings, gift.GiftName)
 	orgID := m.orgID
+	liveName := m.currentUsername
 	m.mu.Unlock()
 
-	candidates := collectGiftCandidates(gift, questions, recent, evalAt)
+	donorHist := m.donorHistoryMessages(orgID, liveName, gift)
+	candidates := collectGiftCandidatesWithHistory(gift, questions, recent, donorHist, evalAt)
 	if len(candidates) == 0 {
 		if !isForward {
 			log.Printf("[Correlation] NO_CANDIDATES | gift=%s", gift.GiftName)
@@ -408,9 +414,11 @@ func (m *Monitor) scheduleForwardReview(correlationID string, gift GiftPayload, 
 		recent := recentChatCandidatesLocked(m.chatBuffer, now)
 		tag := targetGiftTag(m.settings, gift.GiftName)
 		orgID := m.orgID
+		liveName := m.currentUsername
 		m.mu.Unlock()
 
-		candidates := collectGiftCandidates(gift, questions, recent, now)
+		donorHist := m.donorHistoryMessages(orgID, liveName, gift)
+		candidates := collectGiftCandidatesWithHistory(gift, questions, recent, donorHist, now)
 		if len(candidates) == 0 {
 			return
 		}
@@ -677,19 +685,89 @@ func anonymizedGroupHash(orgID, correlationID string) string {
 // collectGiftCandidates gathers up to maxCandidatesPerGift deduplicated messages
 // in the 3-minute window, ensuring the donor's own messages are never evicted by
 // heavy room chatter.
+func (m *Monitor) recordUserMessageLocked(senderKey string, entry QuestionEntry) {
+	if senderKey == "" {
+		return
+	}
+	if m.userRecentMessages == nil {
+		m.userRecentMessages = make(map[string][]QuestionEntry)
+	}
+	if _, exists := m.userRecentMessages[senderKey]; !exists && len(m.userRecentMessages) >= maxTrackedChatUsers {
+		// Evict one arbitrary user when cap is reached to keep memory bounded.
+		for k := range m.userRecentMessages {
+			delete(m.userRecentMessages, k)
+			break
+		}
+	}
+	list := append(m.userRecentMessages[senderKey], entry)
+	if len(list) > maxDonorCandidates {
+		list = list[len(list)-maxDonorCandidates:]
+	}
+	m.userRecentMessages[senderKey] = list
+}
+
+func (m *Monitor) donorHistoryMessages(orgID, liveName string, gift GiftPayload) []QuestionEntry {
+	donorKey := normalizeID(gift.UniqueID)
+	var out []QuestionEntry
+	if donorKey != "" {
+		m.mu.Lock()
+		if hist := m.userRecentMessages[donorKey]; len(hist) > 0 {
+			out = append(out, hist...)
+		}
+		repo := m.repo
+		m.mu.Unlock()
+
+		if len(out) < maxDonorCandidates && repo != nil && orgID != "" {
+			if rows, err := repo.GetUserMessagesRecent(orgID, donorKey, maxDonorCandidates); err == nil {
+				liveNorm := normalizeID(liveName)
+				for _, r := range rows {
+					if liveNorm != "" && normalizeID(r.LiveName) != "" && normalizeID(r.LiveName) != liveNorm {
+						continue
+					}
+					ts := parseUserMessageTimestamp(r.Timestamp)
+					out = append(out, QuestionEntry{
+						UniqueID: r.UniqueID,
+						Nickname: r.Username,
+						Comment:  r.Message,
+						Timestamp: ts,
+					})
+				}
+			}
+		}
+	}
+	return out
+}
+
+func parseUserMessageTimestamp(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
+}
+
 func collectGiftCandidates(gift GiftPayload, questions, recent []QuestionEntry, now int64) []QuestionEntry {
+	return collectGiftCandidatesWithHistory(gift, questions, recent, nil, now)
+}
+
+func collectGiftCandidatesWithHistory(gift GiftPayload, questions, recent, donorHistory []QuestionEntry, now int64) []QuestionEntry {
 	cutoff := now - questionCorrelationWindow.Milliseconds()
 	seen := map[string]bool{}
-	donorMsgs := make([]QuestionEntry, 0, 8)
+	donorMsgs := make([]QuestionEntry, 0, maxDonorCandidates)
 	otherMsgs := make([]QuestionEntry, 0, 16)
 	donorRef := QuestionEntry{UniqueID: gift.UniqueID, Nickname: gift.Nickname}
 
-	add := func(list []QuestionEntry) {
+	add := func(list []QuestionEntry, enforceCutoff bool) {
 		for _, q := range list {
-			if q.Timestamp > 0 && q.Timestamp < cutoff {
+			if enforceCutoff && q.Timestamp > 0 && q.Timestamp < cutoff {
 				continue
 			}
-			key := normalizeID(q.UniqueID) + "|" + strings.TrimSpace(q.Comment) + "|" + fmt.Sprintf("%d", q.Timestamp)
+			key := normalizeID(q.UniqueID) + "|" + strings.ToLower(strings.TrimSpace(q.Comment))
 			if seen[key] {
 				continue
 			}
@@ -701,14 +779,16 @@ func collectGiftCandidates(gift GiftPayload, questions, recent []QuestionEntry, 
 			}
 		}
 	}
-	add(questions)
-	add(recent)
+	// Donor's own last 10 messages are always considered regardless of 3-min cutoff.
+	add(donorHistory, false)
+	add(questions, true)
+	add(recent, true)
 
 	sort.SliceStable(donorMsgs, func(i, j int) bool { return donorMsgs[i].Timestamp < donorMsgs[j].Timestamp })
 	sort.SliceStable(otherMsgs, func(i, j int) bool { return otherMsgs[i].Timestamp < otherMsgs[j].Timestamp })
 
-	if len(donorMsgs) > 8 {
-		donorMsgs = donorMsgs[len(donorMsgs)-8:]
+	if len(donorMsgs) > maxDonorCandidates {
+		donorMsgs = donorMsgs[len(donorMsgs)-maxDonorCandidates:]
 	}
 	rem := maxCandidatesPerGift - len(donorMsgs)
 	if rem < 0 {
