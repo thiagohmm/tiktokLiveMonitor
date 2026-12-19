@@ -12,50 +12,48 @@
         }
         * { box-sizing: border-box; }
         body { margin: 0; padding: 24px; font-family: Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); }
-        .container { width: min(1200px, 100%); margin: 0 auto; }
-        header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 28px; }
+        .container { width: min(1040px, 100%); margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
         h1, h2 { margin: 0; }
-        h1 { font-size: 1.6rem; }
+        h1 { font-size: 1.55rem; }
         h2 { font-size: 1.15rem; }
-        .muted { color: var(--muted); }
-        .actions, .section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-        .panel { margin-bottom: 24px; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
-        .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 16px 0; }
+        .muted { color: var(--muted); font-size: .92rem; }
+        .actions, .section-head, .section-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .panel { margin-bottom: 22px; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+        .form-row { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 10px; margin: 14px 0 6px; }
         input, button, select { padding: 11px 13px; border-radius: 9px; border: 1px solid var(--border); font: inherit; }
         input, select { width: 100%; color: var(--text); background: rgba(255,255,255,.05); }
+        select { width: auto; }
         select option { background: var(--card); }
-        td select { width: auto; padding: 6px 8px; font-size: .82rem; }
-        .inactive-row { opacity: .6; }
         button { cursor: pointer; color: white; font-weight: 700; background: var(--pink); }
         button.secondary { color: var(--text); background: transparent; }
         button.danger { background: var(--danger); }
+        button.approve { background: #16a34a; }
         button:disabled { opacity: .55; cursor: wait; }
         .table-wrap { overflow-x: auto; margin-top: 14px; }
-        table { width: 100%; border-collapse: collapse; min-width: 760px; }
+        table { width: 100%; border-collapse: collapse; min-width: 620px; }
         th, td { padding: 11px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
-        th { color: var(--muted); font-size: .82rem; text-transform: uppercase; }
-        td button { padding: 7px 9px; margin: 2px; font-size: .8rem; }
-        .badge { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: .78rem; font-weight: 700; }
+        th { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+        td button { padding: 7px 10px; margin: 2px; font-size: .82rem; }
+        .badge { display: inline-block; padding: 4px 9px; border-radius: 999px; font-size: .78rem; font-weight: 700; }
         .approved { color: #86efac; background: rgba(34,197,94,.15); }
         .pending { color: #fde68a; background: rgba(245,158,11,.15); }
-        .approve { background: #16a34a; }
         tr.pending-row { background: rgba(245, 158, 11, 0.08); }
         .pending-banner {
-            display: none;
-            margin-bottom: 18px;
-            padding: 12px 14px;
-            border-radius: 10px;
-            background: rgba(245, 158, 11, 0.14);
-            color: #fde68a;
-            font-weight: 600;
+            display: none; margin-bottom: 16px; padding: 12px 14px; border-radius: 10px;
+            background: rgba(245, 158, 11, 0.14); color: #fde68a; font-weight: 600;
         }
         .pending-banner.visible { display: block; }
-        .message { display: none; margin-bottom: 18px; padding: 12px; border-radius: 9px; }
+        .message { display: none; margin-bottom: 16px; padding: 12px; border-radius: 9px; }
         .message.visible { display: block; }
         .message.error { color: #fecaca; background: rgba(220,38,38,.15); }
         .message.success { color: #bbf7d0; background: rgba(22,163,74,.15); }
         #adminContent { display: none; }
-        @media (max-width: 650px) { body { padding: 14px; } header { align-items: flex-start; flex-direction: column; } }
+        @media (max-width: 700px) {
+            body { padding: 14px; }
+            header { align-items: flex-start; flex-direction: column; }
+            .form-row { grid-template-columns: 1fr; }
+        }
     </style>
 </head>
 <body>
@@ -75,87 +73,20 @@
         <div id="pendingBanner" class="pending-banner"></div>
 
         <main id="adminContent">
-            <section id="orgsPanel" class="panel" hidden>
-                <div class="section-head">
-                    <h2>Organizações</h2>
-                    <button id="refreshOrgsBtn" class="secondary" type="button">Atualizar</button>
-                </div>
-                <p class="muted" style="margin: 0 0 12px;">Cada organização só enxerga as próprias lives, eventos, configurações e Fila PIX. O dono gerencia a equipe dela.</p>
-                <div class="form-grid">
-                    <input type="text" id="orgName" placeholder="Nome da organização" maxlength="80">
-                    <input type="number" id="orgMaxLives" placeholder="Lives simultâneas (padrão 3)" min="1" max="50">
-                    <input type="email" id="orgOwnerEmail" placeholder="E-mail do dono (opcional)">
-                    <input type="password" id="orgOwnerPassword" placeholder="Senha do dono (mín. 12)">
-                    <input type="text" id="orgOwnerName" placeholder="Nome do dono (opcional)">
-                    <button id="createOrgBtn" type="button">Criar organização</button>
-                </div>
-                <div class="table-wrap">
-                    <table>
-                        <thead><tr><th>Nome</th><th>Lives simultâneas</th><th>Membros</th><th>Status</th><th>Criada em</th><th>Ações</th></tr></thead>
-                        <tbody id="orgsBody"></tbody>
-                    </table>
-                </div>
-            </section>
-
-            <section id="legacyPanel" class="panel" hidden>
-                <div class="section-head">
-                    <h2>Lives do legado</h2>
-                    <button id="refreshLegacyBtn" class="secondary" type="button">Atualizar</button>
-                </div>
-                <p class="muted" style="margin: 0 0 12px;">Lives gravadas antes das organizações ficam no legado e só o admin da plataforma as vê. Mover uma live leva todas as sessões dela (presentes, chat, likes, metas, fixados) para a organização escolhida. Só é possível mover a partir do legado.</p>
-                <label class="muted" style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                    <input type="checkbox" id="legacyCopySettings" style="width: auto;">
-                    Copiar também as configurações do legado (presentes alvo, moderação), substituindo as da organização de destino
-                </label>
-                <div class="table-wrap">
-                    <table>
-                        <thead><tr><th>Live</th><th>Sessões</th><th>Período</th><th>Eventos</th><th>Organização de destino</th><th>Ações</th></tr></thead>
-                        <tbody id="legacyBody"></tbody>
-                    </table>
-                </div>
-            </section>
-
-            <section id="teamPanel" class="panel" hidden>
-                <div class="section-head">
-                    <h2 id="teamTitle">Equipe</h2>
-                    <button id="refreshTeamBtn" class="secondary" type="button">Atualizar</button>
-                </div>
-                <p class="muted" style="margin: 0 0 12px;">Ajudantes possuem acesso somente de leitura. Donos gerenciam a equipe e operam as lives autorizadas.</p>
-                <div class="form-grid">
-                    <input type="email" id="memberEmail" placeholder="E-mail do membro">
-                    <input type="text" id="memberName" placeholder="Nome (opcional)" hidden>
-                    <button id="createMemberBtn" type="button">Enviar convite</button>
-                </div>
-                <div id="teamSeats"></div><div id="teamInvitations"></div>
-                <div class="table-wrap">
-                    <table>
-                        <thead><tr><th>E-mail</th><th>Papel</th><th>Desde</th><th>Ações</th></tr></thead>
-                        <tbody id="teamBody"></tbody>
-                    </table>
-                </div>
-            </section>
-
             <section id="usersPanel" class="panel" hidden>
                 <div class="section-head">
-                    <h2>Cadastros pendentes</h2>
+                    <h2>Contas</h2>
                     <button id="refreshUsersBtn" class="secondary" type="button">Atualizar</button>
                 </div>
-                <p class="muted" style="margin: 0 0 12px;">Novos cadastros ficam bloqueados até você clicar em <strong>Aprovar</strong>.</p>
-                <div class="form-grid">
-                    <input type="email" id="subscriberEmail" placeholder="E-mail do assinante">
-                    <input type="password" id="subscriberPassword" placeholder="Senha (mín. 12 caracteres)">
-                    <input type="text" id="subscriberName" placeholder="Nome (opcional)">
-                    <input type="text" id="subscriberNotes" placeholder="Observações">
-                    <select id="subscriberOrg" title="Organização"><option value="">Sem organização</option></select>
-                    <select id="subscriberOrgRole" title="Papel na organização">
-                        <option value="operator">Operador</option>
-                        <option value="owner">Dono</option>
-                    </select>
-                    <button id="createSubscriberBtn" type="button">Cadastrar pendente</button>
-                </div>
+                <p class="muted" style="margin: 6px 0 0;">Cadastre o e-mail para liberar o acesso imediato. Cada conta monitora e enxerga apenas as próprias lives.</p>
+                <form id="createUserForm" class="form-row">
+                    <input type="email" id="subscriberEmail" placeholder="E-mail da conta" autocomplete="off" required>
+                    <input type="password" id="subscriberPassword" placeholder="Senha inicial (mín. 12 caracteres)" minlength="12" required>
+                    <button id="createSubscriberBtn" type="submit">Cadastrar conta</button>
+                </form>
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th>E-mail</th><th>Nome</th><th>Status</th><th>Observações</th><th>Organização</th><th>Ações</th></tr></thead>
+                        <thead><tr><th>E-mail</th><th>Status</th><th>Ações</th></tr></thead>
                         <tbody id="usersBody"></tbody>
                     </table>
                 </div>
@@ -163,21 +94,37 @@
 
             <section id="livesPanel" class="panel" hidden>
                 <div class="section-head">
-                    <h2 id="livesTitle">Lives e horários</h2>
-                    <button id="refreshLivesBtn" class="secondary" type="button">Atualizar</button>
+                    <h2 id="livesTitle">Lives gravadas</h2>
+                    <div class="section-controls">
+                        <select id="livesScopeSelect" hidden aria-label="Filtrar lives">
+                            <option value="own">Minhas lives</option>
+                            <option value="all">Todas as contas</option>
+                        </select>
+                        <button id="refreshLivesBtn" class="secondary" type="button">Atualizar</button>
+                    </div>
                 </div>
+                <p class="muted" style="margin: 6px 0 0;">Apague sessões antigas quando quiser liberar espaço ou limpar o histórico da conta.</p>
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th>Live</th><th>Dia</th><th>Início</th><th>Fim</th><th>Duração</th><th>Eventos</th><th>Ações</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th>Live</th>
+                                <th id="livesAccountCol" hidden>Conta</th>
+                                <th>Dia</th>
+                                <th>Início</th>
+                                <th>Duração</th>
+                                <th>Eventos</th>
+                                <th>Ações</th>
+                            </tr>
+                        </thead>
                         <tbody id="livesBody"></tbody>
                     </table>
                 </div>
             </section>
         </main>
     </div>
-    <script src="/config.js"></script>
-    <script src="/auth.js"></script>
-    <script src="/teams-ui.js"></script>
-    <script src="/admin.js"></script>
+    <script src="/config.js?v=20260927-1"></script>
+    <script src="/auth.js?v=20260927-1"></script>
+    <script src="/admin.js?v=20261219-1"></script>
 </body>
 </html>

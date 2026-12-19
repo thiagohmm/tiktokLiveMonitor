@@ -465,6 +465,7 @@ func (s *HTTPServer) handleRanking(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAdminLives returns the live sessions stored for the organization.
+// Platform admins may pass ?scope=all to list sessions across all accounts.
 func (s *HTTPServer) handleAdminLives(w http.ResponseWriter, r *http.Request) {
 	t, ok := requireOrgManager(w, r)
 	if !ok {
@@ -474,7 +475,15 @@ func (s *HTTPServer) handleAdminLives(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	lives, err := s.controller.GetLives(t.OrgID, limitParam(r, 100))
+	var (
+		lives []model.Live
+		err   error
+	)
+	if t.PlatformAdmin && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("scope")), "all") {
+		lives, err = s.controller.GetAllLives(limitParam(r, 200))
+	} else {
+		lives, err = s.controller.GetLives(t.OrgID, limitParam(r, 100))
+	}
 	if err != nil {
 		writeInternalError(w, r, err)
 		return
@@ -483,9 +492,9 @@ func (s *HTTPServer) handleAdminLives(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAdminLivesSessionDelete removes all stored data of exactly one live
-// session (id) of the organization. live and day are required as a guard: with
-// a wrong id in hand the delete cannot silently hit another live. A session of
-// another organization answers 404.
+// session (id). Non-admin accounts can only delete sessions of their own
+// organization (404 otherwise); platform admins may delete any session while
+// still enforcing the live+day guard (409 on mismatch).
 func (s *HTTPServer) handleAdminLivesSessionDelete(w http.ResponseWriter, r *http.Request) {
 	t, ok := requireOrgManager(w, r)
 	if !ok {
@@ -504,7 +513,15 @@ func (s *HTTPServer) handleAdminLivesSessionDelete(w http.ResponseWriter, r *htt
 		return
 	}
 
-	session, err := s.controller.GetLiveSession(t.OrgID, id)
+	var (
+		session model.LiveSession
+		err     error
+	)
+	if t.PlatformAdmin {
+		session, err = s.controller.GetLiveSessionAny(id)
+	} else {
+		session, err = s.controller.GetLiveSession(t.OrgID, id)
+	}
 	switch {
 	case errors.Is(err, model.ErrLiveSessionNotFound):
 		writeError(w, http.StatusNotFound, "live não encontrada")
@@ -518,7 +535,12 @@ func (s *HTTPServer) handleAdminLivesSessionDelete(w http.ResponseWriter, r *htt
 		return
 	}
 
-	deleted, err := s.controller.DeleteLive(t.OrgID, id)
+	var deleted int64
+	if t.PlatformAdmin {
+		deleted, err = s.controller.DeleteLiveAny(id)
+	} else {
+		deleted, err = s.controller.DeleteLive(t.OrgID, id)
+	}
 	if err != nil {
 		writeInternalError(w, r, err)
 		return

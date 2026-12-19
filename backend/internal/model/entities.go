@@ -170,6 +170,8 @@ type UserLiveSummary struct {
 // target_gift_history).
 type Live struct {
 	ID        string `json:"id"`
+	OrgID     string `json:"orgId,omitempty"`
+	Account   string `json:"account,omitempty"`
 	Name      string `json:"name"`
 	Day       string `json:"day"`
 	StartedAt string `json:"startedAt"`

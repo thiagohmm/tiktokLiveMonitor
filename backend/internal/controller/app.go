@@ -524,6 +524,16 @@ func (c *AppController) GetLives(orgID string, limit int) ([]model.Live, error) 
 	return c.repo.ListLives(orgID, limit)
 }
 
+// GetAllLives returns live sessions across every organization (platform admin only).
+func (c *AppController) GetAllLives(limit int) ([]model.Live, error) {
+	if lister, ok := c.repo.(interface {
+		ListAllLives(int) ([]model.Live, error)
+	}); ok {
+		return lister.ListAllLives(limit)
+	}
+	return []model.Live{}, nil
+}
+
 // GetLiveSession returns one live session of the organization. A session of
 // another organization is reported as not found.
 func (c *AppController) GetLiveSession(orgID, id string) (model.LiveSession, error) {
@@ -537,10 +547,23 @@ func (c *AppController) GetLiveSession(orgID, id string) (model.LiveSession, err
 	return session, nil
 }
 
+// GetLiveSessionAny returns one live session regardless of organization (platform admin only).
+func (c *AppController) GetLiveSessionAny(id string) (model.LiveSession, error) {
+	return c.repo.GetLiveSession(id)
+}
+
 // DeleteLive removes all stored data of one live session (id) of the
 // organization, never the whole history of the streamer.
 func (c *AppController) DeleteLive(orgID, id string) (int64, error) {
 	if _, err := c.GetLiveSession(orgID, id); err != nil {
+		return 0, err
+	}
+	return c.repo.DeleteLiveSession(id)
+}
+
+// DeleteLiveAny removes one live session regardless of organization (platform admin only).
+func (c *AppController) DeleteLiveAny(id string) (int64, error) {
+	if _, err := c.repo.GetLiveSession(id); err != nil {
 		return 0, err
 	}
 	return c.repo.DeleteLiveSession(id)

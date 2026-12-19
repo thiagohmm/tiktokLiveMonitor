@@ -4,40 +4,27 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('./admin.js', import.meta.url), 'utf8');
-const start = source.indexOf('// ---- Lives do legado: helpers puros');
+const start = source.indexOf('// ---- Helpers puros');
 const end = source.indexOf('// ---- fim dos helpers puros ----');
 assert.ok(start > 0 && end > start, 'helper markers must exist in admin.js');
-const context = {};
+const context = { URLSearchParams };
 runInNewContext(source.slice(start, end), context);
-const { groupLegacyLives, legacyMoveConfirmText } = context;
+const { formatDay, formatDuration, sessionDeleteParams } = context;
 
-test('groupLegacyLives groups sessions by live name, most recent first', () => {
-    const groups = groupLegacyLives([
-        { id: 's1', name: 'alpha', day: '2026-08-01', events: 3 },
-        { id: 's2', name: 'beta', day: '2026-08-10', events: 1 },
-        { id: 's3', name: 'alpha', day: '2026-08-05', events: '4' },
-        { id: 's4', name: 'alpha', day: '2026-07-30' },
-    ]);
-    assert.equal(groups.length, 2);
-    assert.equal(groups[0].name, 'beta');
-    const alpha = groups[1];
-    assert.deepEqual([...alpha.sessionIds], ['s1', 's3', 's4']);
-    assert.equal(alpha.events, 7);
-    assert.equal(alpha.firstDay, '2026-07-30');
-    assert.equal(alpha.lastDay, '2026-08-05');
+test('formatDay converts YYYY-MM-DD to pt-BR without timezone shift', () => {
+    assert.equal(formatDay('2026-12-19'), '19/12/2026');
+    assert.equal(formatDay(''), '—');
 });
 
-test('groupLegacyLives tolerates empty input', () => {
-    assert.equal(groupLegacyLives(undefined).length, 0);
-    assert.equal(groupLegacyLives([]).length, 0);
+test('formatDuration handles finished and in-progress sessions', () => {
+    assert.equal(formatDuration('2026-12-19T10:00:00Z', '2026-12-19T11:35:00Z'), '1h 35min');
+    assert.equal(formatDuration('2026-12-19T10:00:00Z', ''), 'Em andamento');
 });
 
-test('legacyMoveConfirmText names the destination and warns about settings', () => {
-    const plain = legacyMoveConfirmText('a live "alpha"', 3, 'Cliente X', false);
-    assert.match(plain, /3 sessões/);
-    assert.match(plain, /"Cliente X"/);
-    assert.doesNotMatch(plain, /configurações/);
-    const single = legacyMoveConfirmText('a live "alpha"', 1, 'Cliente X', true);
-    assert.match(single, /1 sessão\)/);
-    assert.match(single, /configurações do legado vão substituir/);
+test('sessionDeleteParams includes id, live and day safety guards', () => {
+    const qs = sessionDeleteParams({ id: 'sess-1', name: 'mama_voodoo777', day: '2026-12-19' });
+    const params = new URLSearchParams(qs);
+    assert.equal(params.get('id'), 'sess-1');
+    assert.equal(params.get('live'), 'mama_voodoo777');
+    assert.equal(params.get('day'), '2026-12-19');
 });

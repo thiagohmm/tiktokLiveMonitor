@@ -528,6 +528,7 @@ func (s *HTTPServer) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			auth.CreateSubscriberRequest
 			OrgID   string `json:"orgId"`
 			OrgRole string `json:"orgRole"`
+			Active  bool   `json:"active"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid body")
@@ -542,18 +543,16 @@ func (s *HTTPServer) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if strings.TrimSpace(body.OrgID) != "" {
-			role := body.OrgRole
-			if role == "" {
-				role = model.OrgRoleOperator
-			}
-			if _, err := s.controller.Repository().UpsertOrgMember(body.OrgID, user.ID, user.Email, role); err != nil {
-				_ = s.admin.DeleteSubscriber(user.ID)
+		if body.Active {
+			activeTrue := true
+			updated, err := s.admin.UpdateSubscriber(auth.UpdateSubscriberRequest{ID: user.ID, Active: &activeTrue})
+			if err != nil {
 				writeInternalError(w, r, err)
 				return
 			}
-			s.tenants.invalidate(user.ID)
-		} else if _, err := s.ensureOwnOrganization(*user); err != nil {
+			user = updated
+		}
+		if _, err := s.ensureOwnOrganization(*user); err != nil {
 			// 1 conta = 1 organização por padrão; sem org a conta não acessa dados.
 			log.Printf("[View] own organization for %s: %v", user.ID, err)
 		}

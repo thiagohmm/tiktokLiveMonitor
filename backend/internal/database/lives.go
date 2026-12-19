@@ -70,6 +70,65 @@ func (db *DB) ListLives(orgID string, limit int) ([]model.Live, error) {
 	return results, rows.Err()
 }
 
+// ListAllLives returns live sessions across all organizations (platform admin
+// only), annotated with the owning account email or organization name.
+func (db *DB) ListAllLives(limit int) ([]model.Live, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	query := `
+		SELECT s.id, s.org_id,
+		       COALESCE(
+		           (SELECT m.email FROM organization_members m
+		            WHERE m.org_id = s.org_id AND m.role = 'owner'
+		            ORDER BY m.created_at ASC LIMIT 1),
+		           o.name,
+		           s.org_id
+		       ) AS account,
+		       s.live_name, s.day, s.started_at, s.ended_at, COALESCE(e.events, 0) AS events
+		FROM live_sessions s
+		LEFT JOIN organizations o ON o.id = s.org_id
+		LEFT JOIN (
+			SELECT live_id, COUNT(*) AS events FROM (
+				SELECT live_id FROM user_messages       WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM gifts      WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM shares     WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM likes      WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM pinned_comments     WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM anomaly_logs        WHERE live_id IS NOT NULL
+				UNION ALL SELECT live_id FROM target_gift_history WHERE live_id IS NOT NULL
+			) ev
+			GROUP BY live_id
+		) e ON e.live_id = s.id
+		ORDER BY s.day DESC, s.started_at DESC
+		LIMIT ?`
+
+	rows, err := db.query(query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query all lives: %w", err)
+	}
+	defer closeRows(rows)
+
+	results := []model.Live{}
+	for rows.Next() {
+		var (
+			l       model.Live
+			started time.Time
+			ended   sql.NullTime
+		)
+		if err := rows.Scan(&l.ID, &l.OrgID, &l.Account, &l.Name, &l.Day, &started, &ended, &l.Events); err != nil {
+			return nil, fmt.Errorf("scan all live: %w", err)
+		}
+		l.Day = normalizeDate(l.Day)
+		l.StartedAt = started.UTC().Format(time.RFC3339)
+		if ended.Valid {
+			l.EndedAt = ended.Time.UTC().Format(time.RFC3339)
+		}
+		results = append(results, l)
+	}
+	return results, rows.Err()
+}
+
 // DeleteLiveSession removes every row produced by one live session and returns
 // the total number of rows deleted (session row included). Only that session is
 // affected: other sessions of the same streamer are untouched.
