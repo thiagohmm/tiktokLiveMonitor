@@ -42,9 +42,12 @@ rodando com o modelo **`deepseek/deepseek-v4-pro`** (ex.: agente `reviewer` com
   (`publishSSE`). Tenant em `internal/tenant`, resolvido por `tenantMiddleware` (`view/tenant.go`).
   Admin da plataforma (role `admin` em `users`) cria orgs; o dono gerencia a equipe
   (`/api/org/members`) e é o único que conecta/desconecta o WhatsApp da Fila PIX.
-  Dados anteriores ao multi-tenant sem dono ficam na org de legado
-  (`model.DefaultOrgID`), que não aceita membros (só admin da plataforma) e cujas lives o admin
- move para a org de um cliente (`POST /api/admin/lives/assign`, só a partir do legado); identidades e vínculos são importados ou atribuídos explicitamente; reiniciar
+  A org de legado (`model.DefaultOrgID`) não é mais provisionada no boot:
+  instalações antigas que ainda a têm podem removê-la; os guardas de
+  `tenant.go`/`AddOrgMember`/`AssignLegacyLives`/`CreateAssistant` continuam
+  recusando o id. Enquanto existir, ela não aceita membros nem contas
+  restritas, e o admin move suas lives para a org de um cliente
+  (`POST /api/admin/lives/assign`, só a partir do legado); identidades e vínculos são importados ou atribuídos explicitamente; reiniciar
   nunca recria uma organização para uma conta revogada.
 - Equipes: dono principal + membros ilimitados (sem cobrança). Ajudantes são
   somente leitura. Convites criam a vaga automaticamente; regras ativadas após

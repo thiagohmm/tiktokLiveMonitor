@@ -172,14 +172,11 @@ func (db *DB) migratePostgres() error {
 					CHECK (role IN ('owner', 'operator', 'live_assistant'));
 			END IF;
 		END $$`,
-		// Organização de legado: guarda os dados sem dono identificável
-		// (anteriores ao multi-tenant). Não aceita membros; só o admin da
-		// plataforma a acessa (tenant.go).
-		`INSERT INTO organizations (id, name, max_lives) VALUES ('` + model.DefaultOrgID + `', '` + model.LegacyOrgName + `', 10)
-			ON CONFLICT (id) DO NOTHING`,
-		`UPDATE organizations SET name = '` + model.LegacyOrgName + `'
-			WHERE id = '` + model.DefaultOrgID + `' AND name = 'Organização padrão'`,
-		`DELETE FROM organization_members WHERE org_id = '` + model.DefaultOrgID + `'`,
+		// A organização de legado não é mais provisionada no boot: instalações
+		// que ainda a têm mantêm a linha existente (e podem removê-la);
+		// instalações novas não a criam. Os guardas de tenant.go,
+		// AddOrgMember, AssignLegacyLives e CreateAssistant continuam
+		// recusando o id de legado (model.DefaultOrgID).
 		`ALTER TABLE organizations        ENABLE ROW LEVEL SECURITY`,
 		`ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY`,
 		// ── fim da fase 1: migrateLegacyPixOwners roda aqui (antes dos
@@ -462,12 +459,8 @@ func (db *DB) migrateOrganizations() error {
 		`UPDATE live_sessions SET org_id = $1 WHERE org_id = ''`, model.DefaultOrgID); err != nil {
 		return fmt.Errorf("backfill live_sessions.org_id: %w", err)
 	}
-	if _, err := tx.Exec(
-		`INSERT INTO settings (key, value)
-		 SELECT $1, value FROM settings WHERE key = 'app'
-		 ON CONFLICT (key) DO NOTHING`, OrgSettingsKey(model.DefaultOrgID)); err != nil {
-		return fmt.Errorf("copy legacy settings to legacy organization: %w", err)
-	}
+	// A cópia das configurações para a organização de legado foi removida:
+	// a org de legado não é mais provisionada no boot (ver migratePostgres).
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit organizations migration: %w", err)
 	}

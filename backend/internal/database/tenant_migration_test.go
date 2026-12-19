@@ -35,6 +35,13 @@ func legacyTenantDB(t *testing.T) (string, *DB) {
 	if _, err := db.conn.Exec(`DELETE FROM organizations WHERE id <> $1`, model.DefaultOrgID); err != nil {
 		t.Fatalf("reset organizations: %v", err)
 	}
+	// A migração não provisiona mais a org de legado; o harness simula uma
+	// instalação antiga (que já a tem), então semeia a linha manualmente.
+	if _, err := db.conn.Exec(
+		`INSERT INTO organizations (id, name, max_lives) VALUES ($1, $2, 10) ON CONFLICT (id) DO NOTHING`,
+		model.DefaultOrgID, model.LegacyOrgName); err != nil {
+		t.Fatalf("seed legacy organization: %v", err)
+	}
 	return dsn, db
 }
 

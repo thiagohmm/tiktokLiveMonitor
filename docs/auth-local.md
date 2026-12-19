@@ -102,7 +102,8 @@ correção local ou restauração coordenada; sessões antigas não são reaprov
 - Revogação implícita: live removida/desativada em `organization_allowed_lives`
   ou vínculo apagado → tenant resolve com código `assistant_revoked` (403) e o
   SSE é derrubado. A org de legado (`model.DefaultOrgID`) não aceita contas
-  restritas.
+  restritas — e não é mais provisionada no boot (instalações antigas podem
+  removê-la; os guardas pelo id permanecem).
 
 A cobrança (preço por vaga, períodos e "Fila de pagamento") foi removida do
 produto sem apagar dados: as tabelas `organization_seat_subscriptions`,
