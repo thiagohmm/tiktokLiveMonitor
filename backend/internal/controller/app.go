@@ -168,6 +168,18 @@ func (c *AppController) GetState(orgID string) monitor.State {
 	return state
 }
 
+// GetStateForLive returns the state of one specific live of the organization;
+// restricted live accounts are pinned to their bound live. When the live is
+// not monitored, an empty state with the organization settings is returned.
+func (c *AppController) GetStateForLive(orgID, live string) monitor.State {
+	state, ok := c.monitorManager.StateFor(orgID, live)
+	if !ok {
+		state = monitor.State{}
+	}
+	state.Settings = c.GetSettings(orgID)
+	return state
+}
+
 // ResolveLive returns live when given, otherwise the organization's current
 // live (empty when it monitors none).
 func (c *AppController) ResolveLive(orgID, live string) string {
@@ -669,9 +681,11 @@ func eventBool(data monitor.EventData, key string) bool {
 	}
 }
 
-// AnswerTargetGift marks one of the organization's target gift entries as answered.
-func (c *AppController) AnswerTargetGift(orgID string, id int64, responseType string) error {
-	return c.repo.MarkTargetGiftAnswered(orgID, id, responseType, time.Now())
+// AnswerTargetGift marks one of the organization's target gift entries as
+// answered. A non-empty liveName (normalized) restricts the entry to that
+// live; restricted live accounts pass their bound live.
+func (c *AppController) AnswerTargetGift(orgID, liveName string, id int64, responseType string) error {
+	return c.repo.MarkTargetGiftAnswered(orgID, liveName, id, responseType, time.Now())
 }
 
 // SetTargetGiftPriority promotes (priority=true) or demotes (priority=false)

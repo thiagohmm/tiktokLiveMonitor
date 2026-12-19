@@ -48,7 +48,11 @@ func (s *HTTPServer) handleQuestionRandom(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	question, remaining, resolved, err := s.controller.GetRandomFollowerQuestion(t.OrgID, r.URL.Query().Get("live"))
+	live, ok := s.scopedLive(w, t, r)
+	if !ok {
+		return
+	}
+	question, remaining, resolved, err := s.controller.GetRandomFollowerQuestion(t.OrgID, live)
 	if err != nil {
 		writeQuestionError(w, r, err)
 		return

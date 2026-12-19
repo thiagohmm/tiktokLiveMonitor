@@ -4103,8 +4103,7 @@ async function deleteAdminUser(user) {
 }
 
 // Ajusta a interface conforme sessão e papel (admin) do usuário.
-function setupAuthUI(user) {
-    if (window.TLMAuth && window.TLMAuth.getUser()) {
+function setupAuthUI(user) {    if (window.TLMAuth && window.TLMAuth.getUser()) {
         if (authUserBar) authUserBar.style.display = 'flex';
         if (authUserEmail) {
             const email = user?.email || 'Usuário';
@@ -4118,6 +4117,177 @@ function setupAuthUI(user) {
     if (adminPageBtn) adminPageBtn.style.display = (isAdmin || canManage) ? 'inline-block' : 'none';
     if (adminUsersSection) adminUsersSection.style.display = isAdmin ? 'block' : 'none';
     if (adminLivesSection) adminLivesSection.style.display = canManage ? 'block' : 'none';
+}
+
+// ===== Contas restritas da live (live_assistant) =====
+
+// Banner do modo assistente: deixa claro o escopo único da conta e o fato de
+// a Fila PIX ser da organização inteira (trade-off aceito).
+function showLiveAssistantBanner(live) {
+    if (!live || document.getElementById('liveAssistantBanner')) return;
+    const banner = document.createElement('div');
+    banner.id = 'liveAssistantBanner';
+    banner.className = 'live-assistant-banner';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Conta restrita';
+    banner.appendChild(strong);
+    banner.appendChild(document.createTextNode(
+        ` — acesso somente à live @${live}. Você pode marcar itens como respondidos `
+        + '(Fila PIX e presentes alvo); enquetes e sorteios ficam somente para leitura. '
+        + 'Observação: a Fila PIX é da organização inteira.'
+    ));
+    const container = document.querySelector('.container');
+    if (!container) return;
+    const anchor = container.children && container.children.length > 1 ? container.children[1] : null;
+    container.insertBefore(banner, anchor);
+}
+
+function laNode(tag, text) {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    return element;
+}
+
+async function laApi(path, options) {
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Erro HTTP ' + response.status);
+    return data;
+}
+
+// Seção do dono: contas restritas de cada live autorizada (até 2 por live).
+async function loadLiveAssistants() {
+    const section = document.getElementById('liveAssistantsSection');
+    const body = document.getElementById('liveAssistantsBody');
+    if (!section || !body) return;
+    section.style.display = 'block';
+    body.replaceChildren(laNode('p', 'Carregando contas da live...'));
+    try {
+        const allowed = await laApi('/api/org/allowed-lives');
+        const lives = (allowed.lives || []).filter(l => l.active);
+        if (!lives.length) {
+            body.replaceChildren(laNode('p', 'Nenhuma live autorizada para esta organização.'));
+            return;
+        }
+        body.replaceChildren();
+        for (const live of lives) {
+            body.appendChild(await renderLiveAssistantCard(live.username));
+        }
+    } catch (error) {
+        body.replaceChildren(laNode('p', error.message));
+    }
+}
+
+async function renderLiveAssistantCard(username) {
+    const card = laNode('div');
+    card.className = 'live-assistant-card';
+    card.appendChild(laNode('h4', 'Live @' + username));
+    const list = laNode('div');
+    card.appendChild(list);
+    const status = laNode('p');
+    status.className = 'live-assistant-status';
+    card.appendChild(status);
+
+    async function refresh() {
+        const data = await laApi('/api/lives/assistants?live=' + encodeURIComponent(username));
+        const assistants = data.assistants || [];
+        list.replaceChildren();
+        if (!assistants.length) list.appendChild(laNode('p', 'Nenhuma conta restrita nesta live.'));
+        for (const assistant of assistants) {
+            const row = laNode('div');
+            row.className = 'live-assistant-row';
+            row.appendChild(laNode('span', (assistant.displayName || assistant.email) + ' · ' + assistant.email));
+            const resetBtn = laNode('button', 'Redefinir senha');
+            resetBtn.type = 'button';
+            resetBtn.className = 'small-btn secondary-btn';
+            resetBtn.addEventListener('click', async () => {
+                const password = window.prompt('Nova senha para ' + assistant.email + ' (mínimo 12 caracteres):');
+                if (!password) return;
+                try {
+                    await laApi('/api/lives/assistants/password', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ userId: assistant.userId, password }),
+                    });
+                    status.textContent = 'Senha redefinida — a conta foi desconectada de todas as sessões.';
+                } catch (error) {
+                    status.textContent = error.message;
+                }
+            });
+            row.appendChild(resetBtn);
+            const removeBtn = laNode('button', 'Remover');
+            removeBtn.type = 'button';
+            removeBtn.className = 'small-btn';
+            removeBtn.addEventListener('click', async () => {
+                if (!window.confirm('Remover a conta restrita ' + assistant.email + '? O slot da live será liberado.')) return;
+                try {
+                    await laApi('/api/lives/assistants/delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ userId: assistant.userId }),
+                    });
+                    await refresh();
+                } catch (error) {
+                    status.textContent = error.message;
+                }
+            });
+            row.appendChild(removeBtn);
+            list.appendChild(row);
+        }
+        status.textContent = assistants.length + ' de 2 contas utilizadas.'
+            + (assistants.length >= 2 ? ' Limite atingido.' : '');
+        if (assistants.length >= 2) return;
+        const form = laNode('form');
+        form.className = 'live-assistant-form';
+        const nameInput = laNode('input');
+        nameInput.placeholder = 'Nome';
+        nameInput.required = true;
+        const emailInput = laNode('input');
+        emailInput.type = 'email';
+        emailInput.placeholder = 'E-mail';
+        emailInput.required = true;
+        const passwordInput = laNode('input');
+        passwordInput.type = 'password';
+        passwordInput.placeholder = 'Senha (mín. 12)';
+        passwordInput.required = true;
+        passwordInput.minLength = 12;
+        const submitBtn = laNode('button', 'Criar conta');
+        submitBtn.type = 'submit';
+        submitBtn.className = 'small-btn';
+        form.appendChild(nameInput);
+        form.appendChild(emailInput);
+        form.appendChild(passwordInput);
+        form.appendChild(submitBtn);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            submitBtn.disabled = true;
+            try {
+                await laApi('/api/lives/assistants', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        live: username,
+                        displayName: nameInput.value.trim(),
+                        email: emailInput.value.trim(),
+                        password: passwordInput.value,
+                    }),
+                });
+                await refresh();
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+        card.appendChild(form);
+    }
+
+    try {
+        await refresh();
+    } catch (error) {
+        status.textContent = error.message;
+    }
+    return card;
 }
 
 if (adminUsersRefreshBtn) {
@@ -4294,7 +4464,14 @@ async function bootstrap() {
     window.fetch = (input, init) => window.TLMAuth.authFetch(input, init);
     setupAuthUI(user);
     document.documentElement.classList.toggle("read-only", !user.canManageOrg && !user.platformAdmin);
-    await loadAllowedLiveChoices();
+    // Modo assistente de live: conta restrita vinculada a uma única live
+    // (somente leitura + marcar como respondido).
+    const isLiveAssistant = !!(user && user.isLiveAssistant);
+    document.documentElement.classList.toggle("live-assistant", isLiveAssistant);
+    if (isLiveAssistant) showLiveAssistantBanner(window.TLMAuth.getLiveScope());
+    // A allowlist da organização é do dono; o assistente não a lê (403 no
+    // gate) e anexam a própria live sem precisar do datalist.
+    if (!isLiveAssistant) await loadAllowedLiveChoices();
 
     renderTargetGifts();
 
@@ -4302,6 +4479,7 @@ async function bootstrap() {
     setupEventStream();
     if (window.TLMAuth.canManageOrg()) {
         loadAdminLives();
+        if (user.orgId && user.orgId !== 'default') loadLiveAssistants();
     }
     if (window.TLMAuth.isAdmin()) {
         loadAdminUsers();

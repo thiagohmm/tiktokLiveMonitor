@@ -493,6 +493,14 @@ func (s *HTTPServer) handleMonitoringAttach(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	if t.LiveScope != "" {
+		// Conta restrita: só pode assistir à própria live.
+		if normalizeLive(body.Username) != t.LiveScope {
+			writeError(w, http.StatusForbidden, errLiveAssistantForbidden)
+			return
+		}
+		body.Username = t.LiveScope
+	}
 	if err := s.controller.AttachMonitoring(r.Context(), t.OrgID, t.UserID, body.Username); err != nil {
 		writeMonitorError(w, r, err)
 		return

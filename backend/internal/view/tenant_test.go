@@ -26,6 +26,41 @@ func newOrgRequest(method, target string, body io.Reader) *http.Request {
 	}))
 }
 
+// ---- SSE scoping of restricted accounts ----
+
+// TestPublishSSEHonorsLiveScope: a restricted account only receives events of
+// its bound live; organization-wide events (no liveName) still arrive, because
+// the assistant has read access to the Fila PIX/settings.
+func TestPublishSSEHonorsLiveScope(t *testing.T) {
+	srv := &HTTPServer{sseClients: make(map[*sseClient]struct{})}
+	full := newSSEClient("org-a", nil, nil)
+	scoped := newSSEClient("org-a", nil, nil)
+	scoped.liveScope = "live1"
+	srv.sseClients[full] = struct{}{}
+	srv.sseClients[scoped] = struct{}{}
+
+	srv.publishSSE("org-a", "own-live", map[string]any{"liveName": "live1"})
+	srv.publishSSE("org-a", "other-live", map[string]any{"liveName": "live2"})
+	srv.publishSSE("org-a", "org-wide", map[string]any{"tickets": 1})
+	// Struct-shaped events (forecast) carry the live through LiveName and
+	// must be filtered the same way.
+	srv.publishSSE("org-a", "engagement-forecast", model.EngagementForecast{LiveName: "live1"})
+	srv.publishSSE("org-a", "engagement-forecast", model.EngagementForecast{LiveName: "@live2"})
+
+	if len(full.ch) != 5 {
+		t.Fatalf("unscoped client: expected 5 events, got %d", len(full.ch))
+	}
+	if len(scoped.ch) != 3 {
+		t.Fatalf("scoped client: expected 3 events (own live + org-wide + own forecast), got %d", len(scoped.ch))
+	}
+	for i, want := range []string{"own-live", "org-wide", "engagement-forecast"} {
+		msg := string(<-scoped.ch)
+		if got := msg[:strings.Index(msg, "\n")]; got != "event: "+want {
+			t.Fatalf("scoped client event %d: expected %s, got %q", i, want, msg)
+		}
+	}
+}
+
 // ---- SSE ----
 
 func TestPublishSSEDeliversOnlyToTheEventOrganization(t *testing.T) {

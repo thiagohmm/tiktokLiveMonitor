@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -20,20 +21,31 @@ const (
 	msgNoOrganization  = "Sua conta não está vinculada a nenhuma organização. Peça ao administrador para adicioná-la."
 	msgOrgDisabled     = "A organização desta conta está desativada."
 	msgOrgOwnerOnly    = "Apenas o dono da organização pode fazer esta operação."
+	msgAssistantGone   = "O vínculo desta conta com a live foi removido. Peça ao dono da organização para recriar o acesso."
 	errCodeNoOrg       = "no_organization"
 	errCodeOrgDisabled = "organization_disabled"
+	errCodeAsstRevoked = "assistant_revoked"
 )
 
 // tenantResolver always reads current membership and organization state.
-type tenantResolver struct{ repo model.OrganizationRepository }
+type tenantResolver struct {
+	repo       model.OrganizationRepository
+	assistants interface {
+		LiveScope(ctx context.Context, org, userID string) (string, error)
+		AssistantLiveAllowed(ctx context.Context, org, live string) error
+	}
+}
 
-func newTenantResolver(repo model.OrganizationRepository) *tenantResolver {
-	return &tenantResolver{repo: repo}
+func newTenantResolver(repo model.OrganizationRepository, assistants interface {
+	LiveScope(ctx context.Context, org, userID string) (string, error)
+	AssistantLiveAllowed(ctx context.Context, org, live string) error
+}) *tenantResolver {
+	return &tenantResolver{repo: repo, assistants: assistants}
 }
 
 // resolve returns the tenant of user, or an error code (no_organization /
 // organization_disabled) when the user cannot act inside any organization.
-func (tr *tenantResolver) resolve(user *auth.User) (tenant.Tenant, string, error) {
+func (tr *tenantResolver) resolve(ctx context.Context, user *auth.User) (tenant.Tenant, string, error) {
 
 	t := tenant.Tenant{UserID: user.ID, Email: user.Email, PlatformAdmin: user.Role == "admin"}
 	code := ""
@@ -61,6 +73,25 @@ func (tr *tenantResolver) resolve(user *auth.User) (tenant.Tenant, string, error
 			return tenant.Tenant{}, "", err
 		case !org.Active:
 			t, code = tenant.Tenant{UserID: user.ID, PlatformAdmin: t.PlatformAdmin}, errCodeOrgDisabled
+		}
+	}
+	// Contas restritas (live_assistant) só existem enquanto o vínculo com a
+	// live persists: sem vínculo (removido ou live desativada) o acesso é
+	// recusado, em vez de vazar para a organização inteira.
+	if t.Role == model.OrgRoleLiveAssistant && t.OrgID != "" && code == "" {
+		live, err := tr.assistants.LiveScope(ctx, t.OrgID, t.UserID)
+		switch {
+		case err != nil:
+			return tenant.Tenant{}, "", err
+		case live == "":
+			t, code = tenant.Tenant{UserID: user.ID, PlatformAdmin: t.PlatformAdmin}, errCodeAsstRevoked
+		default:
+			if err := tr.assistants.AssistantLiveAllowed(ctx, t.OrgID, live); err != nil {
+				// A live saiu da allowlist da organização: o acesso é revogado.
+				t, code = tenant.Tenant{UserID: user.ID, PlatformAdmin: t.PlatformAdmin}, errCodeAsstRevoked
+			} else {
+				t.LiveScope = live
+			}
 		}
 	}
 
@@ -120,7 +151,7 @@ func (s *HTTPServer) tenantMiddleware(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "apenas o administrador da plataforma")
 			return
 		}
-		t, code, err := s.tenants.resolve(user)
+		t, code, err := s.tenants.resolve(r.Context(), user)
 		if err != nil {
 			log.Printf("[View] resolve tenant for %s: %v", user.ID, err)
 			writeError(w, http.StatusServiceUnavailable, "não foi possível carregar a organização")
@@ -128,8 +159,11 @@ func (s *HTTPServer) tenantMiddleware(next http.Handler) http.Handler {
 		}
 		if code != "" && !tenantExempt(r.URL.Path) {
 			msg := msgNoOrganization
-			if code == errCodeOrgDisabled {
+			switch code {
+			case errCodeOrgDisabled:
 				msg = msgOrgDisabled
+			case errCodeAsstRevoked:
+				msg = msgAssistantGone
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
@@ -140,8 +174,8 @@ func (s *HTTPServer) tenantMiddleware(next http.Handler) http.Handler {
 			r = r.WithContext(tenant.With(r.Context(), t))
 		}
 
-		if !t.CanManageOrg() && !operatorReadPath(r.Method, r.URL.Path) {
-			writeError(w, 403, "membros ajudantes possuem acesso somente de leitura")
+		if err := authorizeCall(t, r.Method, r.URL.Path); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
 		next.ServeHTTP(w, r)

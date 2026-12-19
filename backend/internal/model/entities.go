@@ -206,6 +206,11 @@ type LiveRef struct {
 const (
 	OrgRoleOwner    = "owner"
 	OrgRoleOperator = "operator"
+	// OrgRoleLiveAssistant is a restricted account bound to exactly one live
+	// of the organization: read-only plus "mark as answered" (Fila PIX and
+	// target-gift queue). It holds no team seat and must never be promoted to
+	// owner/operator through the team-management endpoints.
+	OrgRoleLiveAssistant = "live_assistant"
 )
 
 // DefaultOrgID is the organization that receives every row written before
@@ -255,9 +260,17 @@ type LiveAssignResult struct {
 	SettingsCopied bool     `json:"settingsCopied"`
 }
 
-// ValidOrgRole reports whether role is a known organization role.
+// ValidOrgRole reports whether role is a team role (owner/operator). The
+// restricted live_assistant role is intentionally excluded: it is assigned
+// only by the live-assistant endpoints and never via role changes.
 func ValidOrgRole(role string) bool {
 	return role == OrgRoleOwner || role == OrgRoleOperator
+}
+
+// ValidOrgMembershipRole reports whether role may appear in
+// organization_members at all (team roles plus live_assistant).
+func ValidOrgMembershipRole(role string) bool {
+	return ValidOrgRole(role) || role == OrgRoleLiveAssistant
 }
 
 // Valid reports whether the ref points at a session.
@@ -430,4 +443,3 @@ type CorrelationModelRecord struct {
 	ModelJSON      string  `json:"-"`
 	UpdatedAt      string  `json:"updatedAt"`
 }
-

@@ -95,8 +95,9 @@ type GiftRepository interface {
 type TargetGiftHistoryRepository interface {
 	AddTargetGiftHistory(ref LiveRef, uniqueID, nickname, giftName string, receivedAt time.Time, priority bool) (int64, error)
 	// MarkTargetGiftAnswered returns ErrInvalidID when the entry does not
-	// exist in the organization.
-	MarkTargetGiftAnswered(orgID string, id int64, responseType string, answeredAt time.Time) error
+	// exist in the organization. A non-empty liveName (normalized) restricts
+	// the entry to that live; restricted live accounts pass their bound live.
+	MarkTargetGiftAnswered(orgID string, liveName string, id int64, responseType string, answeredAt time.Time) error
 	// SetTargetGiftPriority promotes (priority=true) or demotes (priority=false)
 	// a pending entry in the gift queue. Promotion stamps `at` as the
 	// promotion moment (FIFO among jumpers); demotion clears it.

@@ -164,6 +164,7 @@
         connected: false,
         qrLoading: false,
         canPair: false,
+        isAssistant: false,
         disabled: false,
         selected: null,
         readonly: false,
@@ -576,7 +577,9 @@
         state.readonly = !!readonly || !state.canPair;
         releaseObjectURLs();
         renderConversationHeader(ticket);
-        toggle(el('pixAnswerBtn'), !state.readonly && ticket.status === 'pending');
+        // Contas restritas da live podem encerrar atendimentos (marcar como
+        // respondido), mesmo sem poder parear o WhatsApp.
+        toggle(el('pixAnswerBtn'), (state.canPair || state.isAssistant) && ticket.status === 'pending');
         toggle(el('pixComposer'), !state.readonly);
         await reloadMessages();
         renderTickets(state.lastTickets || []);
@@ -702,7 +705,7 @@
     }
 
     async function answerTicket() {
-        if (!state.selected || state.readonly) return;
+        if (!state.selected || (state.readonly && !state.isAssistant)) return;
         const button = el('pixAnswerBtn');
         if (button) button.disabled = true;
         try {
@@ -902,6 +905,7 @@
         const user = await window.TLMAuth.requireSession();
         if (!user) return;
         state.canPair = !!(window.TLMAuth.canManageOrg && window.TLMAuth.canManageOrg());
+        state.isAssistant = !!(window.TLMAuth.isLiveAssistant && window.TLMAuth.isLiveAssistant());
         bind();
         if (state.canPair) installPageHideBeacon();
         subscribeSSE();

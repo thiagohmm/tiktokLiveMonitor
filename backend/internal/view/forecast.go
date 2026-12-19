@@ -20,7 +20,9 @@ func (s *HTTPServer) handleForecast(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := s.controller.EngagementForecast(t.OrgID, r.URL.Query().Get("live"))
+	// Restricted accounts are pinned to their own live even if the query
+	// param names another one.
+	view, err := s.controller.EngagementForecast(t.OrgID, scopedLiveParam(t, r))
 	if err != nil {
 		writeInternalError(w, r, err)
 		return

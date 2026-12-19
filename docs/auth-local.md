@@ -73,6 +73,37 @@ correção local ou restauração coordenada; sessões antigas não são reaprov
 - Salvar a primeira alocação ativa as regras da organização. Cadastre as contas
   TikTok antes disso. Novas organizações com dono já são ativadas nesse fluxo.
 
+## Contas restritas da live (assistentes da live)
+
+- Papel `live_assistant` em `organization_members`: conta criada pelo dono no
+  painel (seção "Contas da live") para assistir a **uma única live** por
+  username TikTok. **Máximo de 2 contas por live**, garantido no banco pela PK
+  `(org_id, live_name, slot)` com `slot IN (1,2)` da tabela `live_assistants`
+  (válido também sob concorrência).
+- Sem convite por e-mail e sem vaga de equipe: a conta não aparece nas listagens
+  de equipe (`/api/org/members`, vagas, convites), não ocupa assento e não pode
+  ser promovida por gestão de papéis.
+- Permissões: leituras de observação (estado, lives, histórico, presentes,
+  ranking, enquete/sorteio **somente leitura**, Fila PIX) **escopadas à live
+  vinculada**, mais exatamente duas escritas — "Marcar como Respondido" da
+  Fila PIX (`POST /api/pix/tickets/{id}/answer`) e da fila de presentes alvo
+  (`POST /api/target-gift-history/answer`) — e anexar/desconectar **própria**
+  live. Qualquer outra chamada (enquete, sorteio, settings, conectar/desconectar
+  outra live, mensagens PIX, prioridades, gestão de org/equipe) → 403 com a
+  mensagem "conta restrita da live: ação não permitida".
+- SSE do assistente só entrega eventos da própria live; eventos da organização
+  (Fila PIX, settings, forecast) continuam chegando — a Fila PIX é por
+  organização (trade-off aceito: o assistente responde tickets de toda a org).
+- Gestão (dono): `GET/POST /api/lives/assistants`,
+  `POST /api/lives/assistants/password` (redefine senha e revoga sessões) e
+  `POST /api/lives/assistants/delete` (remove vínculo + membership, desativa a
+  conta e libera o slot). Ações auditadas em `organization_audit_logs`
+  (`live.assistant.created|password|deleted`).
+- Revogação implícita: live removida/desativada em `organization_allowed_lives`
+  ou vínculo apagado → tenant resolve com código `assistant_revoked` (403) e o
+  SSE é derrubado. A org de legado (`model.DefaultOrgID`) não aceita contas
+  restritas.
+
 A cobrança (preço por vaga, períodos e "Fila de pagamento") foi removida do
 produto sem apagar dados: as tabelas `organization_seat_subscriptions`,
 `organization_seat_payments`, a coluna `users.subscription_expires_at` e as
@@ -97,4 +128,6 @@ produção. Execute `go test -race ./...`, `go vet ./...`, lint e `npm test`.
 
 Critérios: login/recuperação local, conta administrativa preservada, nenhuma
 chamada remota de identidade, isolamento entre duas organizações, leitura dos
-ajudantes, concorrência de convites, revogação e vencimento com SSE aberto.
+ajudantes, concorrência de convites, revogação e vencimento com SSE aberto,
+limite de 2 contas restritas por live, escopo por live (estado/histórico/SSE)
+e matriz de permissões do assistente.

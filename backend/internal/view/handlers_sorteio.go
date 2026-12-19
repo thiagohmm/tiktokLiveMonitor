@@ -84,7 +84,9 @@ func (s *HTTPServer) handleSorteioState(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	state, resolved, err := s.controller.SorteioState(t.OrgID, r.URL.Query().Get("live"))
+	// Restricted accounts are pinned to their own live even if the query
+	// param names another one.
+	state, resolved, err := s.controller.SorteioState(t.OrgID, scopedLiveParam(t, r))
 	if err != nil {
 		writeSorteioError(w, r, err)
 		return

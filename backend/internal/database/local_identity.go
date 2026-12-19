@@ -44,13 +44,27 @@ func (db *DB) migrateLocalIdentity() error {
 		 active BOOLEAN NOT NULL DEFAULT TRUE,PRIMARY KEY(org_id,username))`,
 		`CREATE TABLE IF NOT EXISTS organization_audit_logs(id BIGSERIAL PRIMARY KEY,org_id TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,
 		 data JSONB NOT NULL DEFAULT '{}',created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+		// Contas restritas de live: no máximo duas por (org, live) — o slot
+		// 1/2 no PRIMARY KEY garante o limite no banco mesmo sob concorrência.
+		// Uma conta restrita pertence a exatamente uma live e uma org.
+		`CREATE TABLE IF NOT EXISTS live_assistants (
+			org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+			user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			live_name  TEXT NOT NULL,
+			slot       SMALLINT NOT NULL CHECK (slot IN (1,2)),
+			created_by TEXT NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+			PRIMARY KEY (org_id, live_name, slot),
+			UNIQUE (user_id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_live_assistants_user ON live_assistants (user_id)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.conn.Exec(statement); err != nil {
 			return err
 		}
 	}
-	for _, table := range []string{"users", "auth_sessions", "auth_action_tokens", "auth_rate_limits", "organization_seats", "organization_invitations", "organization_seat_subscriptions", "organization_seat_payments", "organization_allowed_lives", "organization_audit_logs"} {
+	for _, table := range []string{"users", "auth_sessions", "auth_action_tokens", "auth_rate_limits", "organization_seats", "organization_invitations", "organization_seat_subscriptions", "organization_seat_payments", "organization_allowed_lives", "organization_audit_logs", "live_assistants"} {
 		if _, err := db.conn.Exec(`ALTER TABLE ` + table + ` ENABLE ROW LEVEL SECURITY`); err != nil {
 			return err
 		}

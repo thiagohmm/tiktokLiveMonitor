@@ -414,6 +414,13 @@ func (s *HTTPServer) handleOrgMembersDelete(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusForbidden, "não é possível remover a própria conta")
 		return
 	}
+	// Contas restritas de live saem por /api/lives/assistants/delete (que
+	// também libera o slot da live); a remoção pela equipe deixaria o
+	// vínculo órfão.
+	if m, err := s.controller.Repository().GetMembership(userID); err == nil && m.OrgID == t.OrgID && m.Role == model.OrgRoleLiveAssistant {
+		writeError(w, http.StatusBadRequest, "use a gestão de contas da live (/api/lives/assistants/delete)")
+		return
+	}
 	if s.teams == nil {
 		writeError(w, 503, "gestão da equipe indisponível")
 		return

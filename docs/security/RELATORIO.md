@@ -99,6 +99,16 @@ $ ... psql -tAc "select count(*) from pg_policies"
 
 **Correção:** criar role de aplicação sem `SUPERUSER`/`BYPASSRLS`/`CREATEDB`/`CREATEROLE` (papel elevado separado para as migrações de boot) e materializar o isolamento em políticas `USING (org_id = current_setting('app.org_id'))` com `FORCE ROW LEVEL SECURITY`. Alternativa mínima aceitável: remover `BYPASSRLS` e criar políticas; ou, se o modelo for mantido, **remover a alegação de "default deny" da documentação** — hoje ela dá falsa segurança a quem lê.
 
+> **Nota (contas restritas da live):** a tabela `live_assistants` (papel
+> `live_assistant`, máx. 2 contas por live) foi criada seguindo o mesmo
+> padrão: `ENABLE ROW LEVEL SECURITY` **sem política** — ou seja, o limite de
+> 2 contas e o isolamento por org **não** dependem de RLS. O limite é garantido
+> pela PK `(org_id, live_name, slot)` com `CHECK (slot IN (1,2))` (válido sob
+> concorrência, via `lockOrg` na criação); o escopo por live/organização é
+> aplicado na aplicação (`Tenant.LiveScope`, `WHERE org_id`). Ao materializar
+> as políticas de P1-CRIT, `live_assistants` deve entrar na lista com política
+> `USING (org_id = current_setting('app.org_id'))`.
+
 ### L2-2 — `TRUSTED_PROXIES` confia em todos os containers do host (Alta)
 
 ```console

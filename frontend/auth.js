@@ -23,6 +23,7 @@
     const ORG_ERRORS = {
         no_organization: 'Sua conta ainda não está vinculada a nenhuma organização. Peça ao administrador para adicioná-la.',
         organization_disabled: 'A organização desta conta está desativada. Fale com o administrador.',
+        assistant_revoked: 'O acesso desta conta restrita à live foi revogado. Fale com o dono da organização.',
     };
 
     function writeSession() { sessionStorage.removeItem(SESSION_KEY); }
@@ -327,6 +328,16 @@
         return !!currentUser && !!currentUser.canManageOrg;
     }
 
+    // Conta restrita da live (live_assistant): enxerga somente a live
+    // vinculada e só pode marcar itens como respondidos.
+    function isLiveAssistant() {
+        return !!currentUser && currentUser.orgRole === 'live_assistant';
+    }
+
+    function getLiveScope() {
+        return (currentUser && currentUser.liveScope) || '';
+    }
+
     // Página de administração: admin da plataforma ou dono da organização.
     async function requireOrgManager() {
         await loadAuthConfig();
@@ -374,6 +385,8 @@
         getUser: () => currentUser,
         canManageOrg,
         isAdmin,
+        isLiveAssistant,
+        getLiveScope,
         isAuthEnabled,
         loadAuthConfig,
         refreshMe,

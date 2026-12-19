@@ -452,11 +452,15 @@ func (s *HTTPServer) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.tenants != nil && user.ID != "" {
-		if t, code, err := s.tenants.resolve(user); err == nil {
+		if t, code, err := s.tenants.resolve(r.Context(), user); err == nil {
 			resp["orgId"] = t.OrgID
 			resp["orgRole"] = t.Role
 			resp["canManageOrg"] = t.OrgID != "" && t.CanManageOrg()
 			resp["platformAdmin"] = t.PlatformAdmin
+			resp["isLiveAssistant"] = t.IsLiveAssistant()
+			if t.LiveScope != "" {
+				resp["liveScope"] = t.LiveScope
+			}
 			if code != "" {
 				resp["orgError"] = code
 			}

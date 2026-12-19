@@ -157,10 +157,21 @@ func (db *DB) migratePostgres() error {
 			user_id    TEXT PRIMARY KEY,
 			org_id     TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
 			email      TEXT NOT NULL DEFAULT '',
-			role       TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('owner', 'operator')),
+			role       TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('owner', 'operator', 'live_assistant')),
 			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_organization_members_org ON organization_members (org_id)`,
+		// O papel live_assistant (conta restrita de uma live) foi adicionado depois:
+		// recria a constraint de forma idempotente em bancos já existentes.
+		`ALTER TABLE organization_members DROP CONSTRAINT IF EXISTS organization_members_role_check`,
+		`DO $$ BEGIN
+			IF NOT EXISTS (SELECT 1 FROM pg_constraint
+					WHERE conname = 'organization_members_role_check'
+					  AND conrelid = 'organization_members'::regclass) THEN
+				ALTER TABLE organization_members ADD CONSTRAINT organization_members_role_check
+					CHECK (role IN ('owner', 'operator', 'live_assistant'));
+			END IF;
+		END $$`,
 		// Organização de legado: guarda os dados sem dono identificável
 		// (anteriores ao multi-tenant). Não aceita membros; só o admin da
 		// plataforma a acessa (tenant.go).

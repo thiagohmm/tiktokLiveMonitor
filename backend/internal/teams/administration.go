@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 )
 
 // Allocation fixes the responsible owner and explicitly assigns every additional member.
@@ -33,7 +35,7 @@ func (s *Store) Allocate(ctx context.Context, org, actor string, a Allocation, p
 	if err = tx.QueryRowContext(ctx, `SELECT role FROM organization_members WHERE org_id=$1 AND user_id=$2`, org, a.PrimaryOwner).Scan(&role); err != nil || role != "owner" {
 		return errors.New("dono principal deve ser um dono da organização")
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM organization_members WHERE org_id=$1 AND user_id<>$2`, org, a.PrimaryOwner)
+	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM organization_members WHERE org_id=$1 AND user_id<>$2 AND role<>'live_assistant'`, org, a.PrimaryOwner)
 	if err != nil {
 		return err
 	}
@@ -115,6 +117,9 @@ func (s *Store) SetRole(ctx context.Context, org, actor, user, role string) erro
 	err = tx.QueryRowContext(ctx, `SELECT m.role FROM organization_members m LEFT JOIN users u ON u.id=m.user_id WHERE m.org_id=$1 AND m.user_id=$2 AND COALESCE(u.role,'subscriber')<>'admin' FOR UPDATE OF m`, org, user).Scan(&before)
 	if err != nil {
 		return ErrNotFound
+	}
+	if before == model.OrgRoleLiveAssistant {
+		return errors.New("contas restritas de live não participam da gestão de papéis da equipe")
 	}
 	if before == "owner" && role != "owner" {
 		var owners int

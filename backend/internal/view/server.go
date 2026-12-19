@@ -52,6 +52,7 @@ func New(cfg Config, ctrl *controller.AppController) *HTTPServer {
 	authCfg.Store = auth.NewStore(pool)
 	lockout := auth.NewLoginLockout(auth.LoadLockoutConfigFromEnv())
 	lockout.UseDatabase(pool)
+	teamStore := teams.New(pool)
 	return &HTTPServer{
 		controller:    ctrl,
 		sseClients:    make(map[*sseClient]struct{}),
@@ -59,13 +60,13 @@ func New(cfg Config, ctrl *controller.AppController) *HTTPServer {
 		cfg:           cfg,
 		auth:          authCfg,
 		admin:         authCfg.Store,
-		teams:         teams.New(pool),
+		teams:         teamStore,
 		lockout:       lockout,
 		proxyTrust:    auth.LoadProxyTrustFromEnv(),
 		theme:         auth.LoadThemeFromEnv(),
 		mailer:        mail.NewMailer(mail.LoadConfigFromEnv()),
 		corsOrigins:   LoadCORSOriginsFromEnv(),
-		tenants:       newTenantResolver(ctrl.Repository()),
+		tenants:       newTenantResolver(ctrl.Repository(), teamStore),
 	}
 }
 
@@ -183,6 +184,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 	})
 
 	s.registerTeamRoutes(mux)
+	s.registerLiveAssistantRoutes(mux)
 	handler := s.tenantMiddleware(mux)
 	handler = s.auth.Middleware(handler)
 	handler = s.cors(handler)

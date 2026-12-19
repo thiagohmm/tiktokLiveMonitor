@@ -254,7 +254,7 @@ func TestOrgIsolationTargetGiftMutations(t *testing.T) {
 		t.Fatalf("add target gift: %v", err)
 	}
 
-	if err := db.MarkTargetGiftAnswered(orgB, id, model.TargetGiftResponseManual, now); !errors.Is(err, model.ErrInvalidID) {
+	if err := db.MarkTargetGiftAnswered(orgB, "", id, model.TargetGiftResponseManual, now); !errors.Is(err, model.ErrInvalidID) {
 		t.Fatalf("MarkTargetGiftAnswered cross-org: expected ErrInvalidID, got %v", err)
 	}
 	if err := db.SetTargetGiftPriority(orgB, id, true, now); !errors.Is(err, model.ErrInvalidID) {
@@ -279,7 +279,7 @@ func TestOrgIsolationTargetGiftMutations(t *testing.T) {
 	if err := db.SetTargetGiftPriority(orgA, id, true, now); err != nil {
 		t.Fatalf("promote in org A: %v", err)
 	}
-	if err := db.MarkTargetGiftAnswered(orgA, id, model.TargetGiftResponseManual, now); err != nil {
+	if err := db.MarkTargetGiftAnswered(orgA, "", id, model.TargetGiftResponseManual, now); err != nil {
 		t.Fatalf("answer in org A: %v", err)
 	}
 }
@@ -541,11 +541,11 @@ func TestOrgRequired(t *testing.T) {
 			return err
 		},
 		"GetRecentGifts": func(o string) error { _, err := db.GetRecentGifts(o, "live", 10); return err },
-		"GetGiftsByUser":     func(o string) error { _, err := db.GetGiftsByUser(o, "u"); return err },
-		"GetGiftSummary":     func(o string) error { _, err := db.GetGiftSummary(o); return err },
-		"ClearGifts":         func(o string) error { _, err := db.ClearGifts(o); return err },
+		"GetGiftsByUser": func(o string) error { _, err := db.GetGiftsByUser(o, "u"); return err },
+		"GetGiftSummary": func(o string) error { _, err := db.GetGiftSummary(o); return err },
+		"ClearGifts":     func(o string) error { _, err := db.ClearGifts(o); return err },
 		"MarkTargetGiftAnswered": func(o string) error {
-			return db.MarkTargetGiftAnswered(o, 1, model.TargetGiftResponseManual, now)
+			return db.MarkTargetGiftAnswered(o, "", 1, model.TargetGiftResponseManual, now)
 		},
 		"SetTargetGiftPriority": func(o string) error { return db.SetTargetGiftPriority(o, 1, true, now) },
 		"GetRecentTargetGiftHistory": func(o string) error {

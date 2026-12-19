@@ -802,7 +802,7 @@ func TestTargetGiftHistoryFlow(t *testing.T) {
 	}
 
 	answeredAt := receivedAt.Add(2 * time.Minute)
-	if err := db.MarkTargetGiftAnswered(testOrg, id, model.TargetGiftResponseManual, answeredAt); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", id, model.TargetGiftResponseManual, answeredAt); err != nil {
 		t.Fatalf("mark answered: %v", err)
 	}
 
@@ -821,7 +821,7 @@ func TestTargetGiftHistoryFlow(t *testing.T) {
 	}
 
 	// Idempotent second mark should not fail.
-	if err := db.MarkTargetGiftAnswered(testOrg, id, model.TargetGiftResponseAutomatic, answeredAt.Add(time.Minute)); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", id, model.TargetGiftResponseAutomatic, answeredAt.Add(time.Minute)); err != nil {
 		t.Fatalf("second mark: %v", err)
 	}
 	items, err = db.GetRecentTargetGiftHistory(testOrg, "live1", 10)
@@ -835,14 +835,14 @@ func TestTargetGiftHistoryFlow(t *testing.T) {
 
 func TestMarkTargetGiftAnsweredInvalid(t *testing.T) {
 	db := openTestDB(t)
-	if err := db.MarkTargetGiftAnswered(testOrg, 0, model.TargetGiftResponseManual, time.Now()); err == nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", 0, model.TargetGiftResponseManual, time.Now()); err == nil {
 		t.Fatal("expected error for invalid id")
 	}
 	id, err := db.AddTargetGiftHistory(testRef(t, db, "live1"), "user1", "User One", "Rosa", time.Now(), false)
 	if err != nil {
 		t.Fatalf("add history: %v", err)
 	}
-	if err := db.MarkTargetGiftAnswered(testOrg, id, "weird", time.Now()); err == nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", id, "weird", time.Now()); err == nil {
 		t.Fatal("expected error for invalid response type")
 	}
 }
@@ -859,7 +859,7 @@ func TestGetPendingTargetGiftHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add answered: %v", err)
 	}
-	if err := db.MarkTargetGiftAnswered(testOrg, answeredID, model.TargetGiftResponseManual, now.Add(2*time.Second)); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", answeredID, model.TargetGiftResponseManual, now.Add(2*time.Second)); err != nil {
 		t.Fatalf("mark answered: %v", err)
 	}
 	if _, err := db.AddTargetGiftHistory(testRef(t, db, "live2"), "user3", "User Three", "Rosa", now, false); err != nil {
@@ -1023,7 +1023,7 @@ func TestTargetGiftPriorityAnsweredRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add history: %v", err)
 	}
-	if err := db.MarkTargetGiftAnswered(testOrg, id, model.TargetGiftResponseManual, now.Add(time.Second)); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", id, model.TargetGiftResponseManual, now.Add(time.Second)); err != nil {
 		t.Fatalf("mark answered: %v", err)
 	}
 

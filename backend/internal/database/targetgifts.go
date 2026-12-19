@@ -35,8 +35,10 @@ func (db *DB) AddTargetGiftHistory(ref model.LiveRef, uniqueID, nickname, giftNa
 	return id, nil
 }
 
-// MarkTargetGiftAnswered sets answered_at/response_type for a pending history entry.
-func (db *DB) MarkTargetGiftAnswered(orgID string, id int64, responseType string, answeredAt time.Time) error {
+// MarkTargetGiftAnswered sets answered_at/response_type for a pending history
+// entry. A non-empty liveName (normalized) restricts the entry to that live;
+// restricted live accounts answer only their own queue.
+func (db *DB) MarkTargetGiftAnswered(orgID string, liveName string, id int64, responseType string, answeredAt time.Time) error {
 	orgID, err := requireOrg(orgID)
 	if err != nil {
 		return err
@@ -51,10 +53,16 @@ func (db *DB) MarkTargetGiftAnswered(orgID string, id int64, responseType string
 	if answeredAt.IsZero() {
 		answeredAt = time.Now()
 	}
+	liveFilter := ""
+	liveArgs := []any{}
+	if strings.TrimSpace(liveName) != "" {
+		liveFilter = " AND live_name = ?"
+		liveArgs = append(liveArgs, strings.TrimSpace(liveName))
+	}
 
 	var owned int
 	if err := db.queryRow(
-		`SELECT COUNT(*) FROM target_gift_history WHERE id = ? AND `+orgSessions, id, orgID,
+		`SELECT COUNT(*) FROM target_gift_history WHERE id = ? AND `+orgSessions+liveFilter, append([]any{id, orgID}, liveArgs...)...,
 	).Scan(&owned); err != nil {
 		return fmt.Errorf("lookup target gift: %w", err)
 	}
@@ -64,8 +72,8 @@ func (db *DB) MarkTargetGiftAnswered(orgID string, id int64, responseType string
 	_, err = db.exec(
 		`UPDATE target_gift_history
 		 SET answered_at = ?, response_type = ?
-		 WHERE id = ? AND answered_at IS NULL AND `+orgSessions,
-		answeredAt.UTC().Format(time.RFC3339Nano), responseType, id, orgID,
+		 WHERE id = ? AND answered_at IS NULL AND `+orgSessions+liveFilter,
+		append([]any{answeredAt.UTC().Format(time.RFC3339Nano), responseType, id, orgID}, liveArgs...)...,
 	)
 	if err != nil {
 		return fmt.Errorf("mark target gift answered: %w", err)

@@ -34,7 +34,7 @@ func TestTenantExemptAdminCoversOnlyPlatformAdminRoutes(t *testing.T) {
 	}
 
 	notExempt := []string{
-		"/api/admin/lives",             // rota do dono da org, exige tenant
+		"/api/admin/lives", // rota do dono da org, exige tenant
 		"/api/admin/lives/session/delete",
 		"/api/org",
 		"/api/org/members",

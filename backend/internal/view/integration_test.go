@@ -553,7 +553,7 @@ func TestHandleTargetGiftHistoryPending(t *testing.T) {
 	if err != nil {
 		t.Fatalf("add answered: %v", err)
 	}
-	if err := db.MarkTargetGiftAnswered(testOrg, answeredID, model.TargetGiftResponseManual, time.Now()); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", answeredID, model.TargetGiftResponseManual, time.Now()); err != nil {
 		t.Fatalf("mark answered: %v", err)
 	}
 
@@ -656,7 +656,7 @@ func TestHandleTargetGiftHistoryPriority(t *testing.T) {
 	}
 
 	// Linha já respondida não pode ser promovida → 404.
-	if err := db.MarkTargetGiftAnswered(testOrg, id, model.TargetGiftResponseManual, time.Now()); err != nil {
+	if err := db.MarkTargetGiftAnswered(testOrg, "", id, model.TargetGiftResponseManual, time.Now()); err != nil {
 		t.Fatalf("mark answered: %v", err)
 	}
 	if rec := post(`{"id": ` + strconv.FormatInt(id, 10) + `, "priority": true}`); rec.Code != http.StatusNotFound {

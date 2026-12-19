@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/monitor"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/tenant"
 	"log"
 	"net/http"
 	"strconv"
@@ -27,6 +28,11 @@ func (s *HTTPServer) handleState(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if t.LiveScope != "" {
+		// Conta restrita: só o estado da live à qual está vinculada.
+		writeJSON(w, s.controller.GetStateForLive(t.OrgID, t.LiveScope))
+		return
+	}
 	writeJSON(w, s.controller.GetState(t.OrgID))
 }
 
@@ -39,7 +45,18 @@ func (s *HTTPServer) handleLives(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, map[string]interface{}{"lives": s.controller.GetLiveStates(t.OrgID)})
+	lives := s.controller.GetLiveStates(t.OrgID)
+	if t.LiveScope != "" {
+		// Conta restrita: enxerga apenas a própria live.
+		filtered := make([]monitor.LiveState, 0, 1)
+		for _, st := range lives {
+			if st.Live == t.LiveScope {
+				filtered = append(filtered, st)
+			}
+		}
+		lives = filtered
+	}
+	writeJSON(w, map[string]interface{}{"lives": lives})
 }
 
 func (s *HTTPServer) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +178,17 @@ func (s *HTTPServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, r, err)
 		return
 	}
+	if t.LiveScope != "" {
+		// Conta restrita: histórico só da própria live.
+		history, err = s.controller.Repository().GetAnomalyLogsByLiveName(t.OrgID, t.LiveScope)
+		if err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+		if len(history) > 100 {
+			history = history[:100]
+		}
+	}
 	writeJSON(w, history)
 }
 
@@ -197,6 +225,14 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "username is required")
 		return
 	}
+	if t.LiveScope != "" {
+		// Conta restrita: só pode assistir à própria live.
+		if normalizeLive(body.Username) != t.LiveScope {
+			writeError(w, http.StatusForbidden, errLiveAssistantForbidden)
+			return
+		}
+		body.Username = t.LiveScope
+	}
 
 	if err := s.controller.AttachMonitoring(context.Background(), t.OrgID, t.UserID, body.Username); err != nil {
 		writeMonitorError(w, r, err)
@@ -204,6 +240,36 @@ func (s *HTTPServer) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, map[string]bool{"success": true})
+}
+
+// scopedLive resolves the live parameter of a read endpoint for a tenant.
+// Restricted accounts are pinned to their bound live: asking for any other
+// live is refused. Returns false when the answer was already written.
+func (s *HTTPServer) scopedLive(w http.ResponseWriter, t tenant.Tenant, r *http.Request) (string, bool) {
+	param := strings.TrimSpace(r.URL.Query().Get("live"))
+	if t.LiveScope == "" {
+		return s.controller.ResolveLive(t.OrgID, param), true
+	}
+	if param != "" && normalizeLive(param) != t.LiveScope {
+		writeError(w, http.StatusForbidden, errLiveAssistantForbidden)
+		return "", false
+	}
+	return t.LiveScope, true
+}
+
+// normalizeLive lowercases a username and drops a leading @, matching the
+// normalization of organization_allowed_lives.
+func normalizeLive(v string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(v), "@"))
+}
+
+// scopedLiveParam is the fire-and-forget variant for endpoints that tolerate
+// an empty live (the controller resolves the organization's current live).
+func scopedLiveParam(t tenant.Tenant, r *http.Request) string {
+	if t.LiveScope != "" {
+		return t.LiveScope
+	}
+	return strings.TrimSpace(r.URL.Query().Get("live"))
 }
 
 func (s *HTTPServer) handleDisconnect(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +281,12 @@ func (s *HTTPServer) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.controller.DetachMonitoring(t.OrgID, t.UserID, r.URL.Query().Get("username"))
+	username := r.URL.Query().Get("username")
+	if t.LiveScope != "" && username != "" && normalizeLive(username) != t.LiveScope {
+		writeError(w, http.StatusForbidden, errLiveAssistantForbidden)
+		return
+	}
+	s.controller.DetachMonitoring(t.OrgID, t.UserID, username)
 	writeJSON(w, map[string]bool{"success": true})
 }
 
@@ -266,10 +337,24 @@ func (s *HTTPServer) handleGifts(w http.ResponseWriter, r *http.Request) {
 			if gifts == nil {
 				gifts = []model.Gift{}
 			}
+			// Restricted accounts only see the gifts of their own live: the
+			// repository query is org-wide, so filter here.
+			if t.LiveScope != "" {
+				scoped := make([]model.Gift, 0, len(gifts))
+				for _, g := range gifts {
+					if normalizeLive(g.LiveName) == t.LiveScope {
+						scoped = append(scoped, g)
+					}
+				}
+				gifts = scoped
+			}
 			writeJSON(w, gifts)
 			return
 		}
-		live := s.controller.ResolveLive(t.OrgID, r.URL.Query().Get("live"))
+		live, ok := s.scopedLive(w, t, r)
+		if !ok {
+			return
+		}
 		gifts, err := s.controller.GetRecentGifts(t.OrgID, live, limit)
 		if err != nil {
 			writeInternalError(w, r, err)
@@ -307,7 +392,7 @@ func (s *HTTPServer) handleAvailableGifts(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	gifts, err := s.controller.FetchAvailableGifts(t.OrgID, r.URL.Query().Get("live"))
+	gifts, err := s.controller.FetchAvailableGifts(t.OrgID, scopedLiveParam(t, r))
 	if err != nil {
 		log.Printf("[View] available-gifts: %v", err)
 		gifts = []string{}
@@ -328,7 +413,10 @@ func (s *HTTPServer) handleTargetGiftHistory(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	limit := limitParam(r, 50)
-	live := r.URL.Query().Get("live")
+	live, ok := s.scopedLive(w, t, r)
+	if !ok {
+		return
+	}
 	pending := r.URL.Query().Get("pending")
 	var (
 		items []model.TargetGiftHistory
@@ -374,7 +462,9 @@ func (s *HTTPServer) handleTargetGiftHistoryAnswer(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "responseType must be manual or automatic")
 		return
 	}
-	if err := s.controller.AnswerTargetGift(t.OrgID, body.ID, body.ResponseType); err != nil {
+	// Restricted accounts may only answer entries of their own live; for
+	// owner/operator LiveScope is empty and the queue stays org-wide.
+	if err := s.controller.AnswerTargetGift(t.OrgID, t.LiveScope, body.ID, body.ResponseType); err != nil {
 		if errors.Is(err, model.ErrInvalidID) {
 			writeError(w, http.StatusNotFound, "target gift not found")
 			return
@@ -433,7 +523,11 @@ func (s *HTTPServer) handlePinnedComments(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	items, err := s.controller.GetRecentPinnedComments(t.OrgID, r.URL.Query().Get("live"), limitParam(r, 15))
+	live, ok := s.scopedLive(w, t, r)
+	if !ok {
+		return
+	}
+	items, err := s.controller.GetRecentPinnedComments(t.OrgID, live, limitParam(r, 15))
 	if err != nil {
 		writeInternalError(w, r, err)
 		return
@@ -455,7 +549,10 @@ func (s *HTTPServer) handleRanking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
-	liveName := s.controller.ResolveLive(t.OrgID, query.Get("live"))
+	liveName, ok := s.scopedLive(w, t, r)
+	if !ok {
+		return
+	}
 	ranking, err := s.controller.GetLiveRanking(t.OrgID, liveName, query.Get("mode"))
 	if err != nil {
 		writeInternalError(w, r, err)

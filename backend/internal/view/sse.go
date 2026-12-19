@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -40,6 +41,10 @@ type sseClient struct {
 	authorize  func() bool
 	lastAuthAt time.Time
 	userID     string
+	// liveScope pins a restricted account (live_assistant) to one live: it
+	// only receives events of that live plus the organization-level events
+	// (Fila PIX, settings, forecast) its read access already covers.
+	liveScope string
 	w         http.ResponseWriter
 	flusher   http.Flusher
 	ch        chan []byte
@@ -167,6 +172,7 @@ func (s *HTTPServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 	client := newSSEClient(t.OrgID, w, flusher)
 	client.userID = t.UserID
+	client.liveScope = t.LiveScope
 	client.lastAuthAt = time.Now()
 	if s.auth.Enabled {
 		token := auth.TokenFromRequest(r)
@@ -175,7 +181,7 @@ func (s *HTTPServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 			if err != nil || !u.Active {
 				return false
 			}
-			resolved, code, err := s.tenants.resolve(u)
+			resolved, code, err := s.tenants.resolve(r.Context(), u)
 			if err != nil || code != "" || resolved.OrgID != t.OrgID {
 				return false
 			}
@@ -213,6 +219,10 @@ func (s *HTTPServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 
 	// Envio do estado inicial (antes do writer começar, para não intercalar).
 	state := s.controller.GetState(t.OrgID)
+	if t.LiveScope != "" {
+		// Conta restrita: estado inicial da própria live.
+		state = s.controller.GetStateForLive(t.OrgID, t.LiveScope)
+	}
 	initial := map[string]interface{}{
 		"connected": state.Connected,
 		"username":  state.Username,
@@ -257,9 +267,38 @@ func (s *HTTPServer) publishSSE(orgID, eventType string, data interface{}) {
 	}
 	msg := fmt.Appendf(nil, "event: %s\ndata: %s\n\n", eventType, payload)
 
+	// Monitor events carry the live they belong to ("liveName"); events
+	// without it (Fila PIX, settings) are organization-wide and go to every
+	// client of the org — restricted accounts already have read access to
+	// those via REST. Struct-shaped events (e.g. the engagement forecast)
+	// expose the live through a LiveName field, resolved here by reflection
+	// so the per-live filter also applies to them.
+	eventLive := ""
+	switch v := data.(type) {
+	case map[string]interface{}:
+		if s, ok := v["liveName"].(string); ok {
+			eventLive = s
+		}
+	default:
+		rv := reflect.ValueOf(data)
+		if rv.Kind() == reflect.Ptr && !rv.IsNil() {
+			rv = rv.Elem()
+		}
+		if rv.Kind() == reflect.Struct {
+			if f := rv.FieldByName("LiveName"); f.IsValid() && f.Kind() == reflect.String {
+				eventLive = f.String()
+			}
+		}
+	}
+	// Live names are stored/compared normalized (lowercase, no leading @).
+	eventLive = normalizeLive(eventLive)
+
 	s.sseMu.Lock()
 	for c := range s.sseClients {
 		if c.orgID != orgID {
+			continue
+		}
+		if eventLive != "" && c.liveScope != "" && c.liveScope != eventLive {
 			continue
 		}
 		select {

@@ -189,13 +189,13 @@ func TestLiveSessionAndTargetGiftsScopedToOrg(t *testing.T) {
 	if err != nil {
 		t.Fatalf("record target gift: %v", err)
 	}
-	if err := c.AnswerTargetGift(otherOrgID, id, model.TargetGiftResponseManual); !errors.Is(err, model.ErrInvalidID) {
+	if err := c.AnswerTargetGift(otherOrgID, "", id, model.TargetGiftResponseManual); !errors.Is(err, model.ErrInvalidID) {
 		t.Fatalf("other org answer: got %v, want ErrInvalidID", err)
 	}
 	if pending, _ := c.GetPendingTargetGiftHistory(otherOrgID, testLive, 10); len(pending) != 0 {
 		t.Fatalf("org-other must not see org-test's queue: %+v", pending)
 	}
-	if err := c.AnswerTargetGift(testOrgID, id, model.TargetGiftResponseManual); err != nil {
+	if err := c.AnswerTargetGift(testOrgID, "", id, model.TargetGiftResponseManual); err != nil {
 		t.Fatalf("own answer: %v", err)
 	}
 	if _, err := c.GetLiveSession(testOrgID, ref.ID); err != nil {

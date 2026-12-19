@@ -16,10 +16,31 @@ type Tenant struct {
 	OrgID  string
 	UserID string
 	Email  string
-	// Role is the role inside the organization (model.OrgRoleOwner/Operator).
+	// Role is the role inside the organization (model.OrgRoleOwner/Operator/LiveAssistant).
 	Role string
+	// LiveScope is the live a restricted account (live_assistant) is bound to.
+	// Empty for owners, operators and platform admins: they see every live of
+	// the organization.
+	LiveScope string
 	// PlatformAdmin is the cadastro local admin (manages every organization).
 	PlatformAdmin bool
+}
+
+// IsOwner reports whether the caller manages the organization (owner or
+// platform admin).
+func (t Tenant) IsOwner() bool {
+	return t.Role == model.OrgRoleOwner || t.PlatformAdmin
+}
+
+// IsOperator reports whether the caller is a read-only team member.
+func (t Tenant) IsOperator() bool {
+	return t.Role == model.OrgRoleOperator
+}
+
+// IsLiveAssistant reports whether the caller is a restricted account bound to
+// a single live (LiveScope is always set for this role).
+func (t Tenant) IsLiveAssistant() bool {
+	return t.Role == model.OrgRoleLiveAssistant
 }
 
 // CanManageOrg reports whether the caller may manage the organization's members

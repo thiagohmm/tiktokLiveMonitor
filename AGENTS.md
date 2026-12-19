@@ -25,7 +25,7 @@ rodando com o modelo **`deepseek/deepseek-v4-pro`** (ex.: agente `reviewer` com
 - Schema: o backend cria/migra as tabelas no boot (`migratePostgres()` em
   `backend/internal/database/postgres.go`). Não há CI de migração
 - **Isolamento multi-tenant é feito EXCLUSIVAMENTE na aplicação** (`WHERE org_id`). O RLS está
-  habilitado nas 29 tabelas, mas **não há nenhuma política criada** (`pg_policies` vazio) e o dono
+  habilitado nas 30 tabelas, mas **não há nenhuma política criada** (`pg_policies` vazio) e o dono
   das tabelas ignora RLS com `force=false` — ou seja, **RLS NÃO é fronteira de segurança hoje**.
   Para torná-lo fronteira seria preciso `FORCE ROW LEVEL SECURITY` + política por tabela
   (`USING (org_id = current_setting('app.org_id'))`) + `SET LOCAL app.org_id` em toda transação.
@@ -35,7 +35,7 @@ rodando com o modelo **`deepseek/deepseek-v4-pro`** (ex.: agente `reviewer` com
 - Tabelas operacionais (12, incluindo `live_sessions`) e Fila PIX (WhatsApp/WAHA + MinIO: `pix_*`
   + `pix_value_rules`) — ver `docs/fila-pix.md`
 - **Multi-tenant** (tenant = organização): cada usuário pertence a UMA org (`organizations` /
-  `organization_members`, papéis `owner` | `operator`). Todo dado é isolado por org: eventos via
+  `organization_members`, papéis `owner` | `operator` | `live_assistant`). Todo dado é isolado por org: eventos via
   `live_sessions.org_id` (constante `orgSessions` em `database/driver.go`), settings em
   `settings['app:<org>']`, Fila PIX via `org_id`. Um monitor por (org, live), com limite por org
   (`organizations.max_lives`) e global (`MAX_MONITORS`). SSE só entrega à org do evento
@@ -51,6 +51,12 @@ rodando com o modelo **`deepseek/deepseek-v4-pro`** (ex.: agente `reviewer` com
   a primeira alocação de cada organização. A cobrança (preço, períodos,
   `subscription_expires_at`) foi removida sem apagar dados. Ver
   `docs/auth-local.md` e `docs/plano-remocao-cobranca.md`.
+- Contas restritas da live (`live_assistant`): até **2 por live** (PK
+  `(org_id, live_name, slot)` em `live_assistants`), criadas pelo dono em
+  `/api/lives/assistants`; só leem a própria live (tenant `LiveScope`), só
+  marcam "respondido" (Fila PIX e presentes alvo) e só anexam a própria live.
+  Fora das listas de equipe, sem promoção via papéis; SSE filtrado por live.
+  Ver `docs/auth-local.md` (seção "Contas restritas da live").
 - Auth fail-closed: sem `DATABASE_URL` o backend não sobe; `AUTH_ENABLED=0` só
   para dev local, recusado quando `SITE_URL` usa HTTPS.
 - Vercel e Railway foram desligados; o único deploy é o docker compose no VPS (ver `PRODUCAO.md`)

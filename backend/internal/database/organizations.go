@@ -47,7 +47,7 @@ func validOrgLives(n int) error {
 }
 
 const orgSelect = `SELECT o.id, o.name, o.max_lives, o.active, o.created_at,
-	(SELECT COUNT(*) FROM organization_members m WHERE m.org_id = o.id)
+	(SELECT COUNT(*) FROM organization_members m WHERE m.org_id = o.id AND m.role <> 'live_assistant')
 	FROM organizations o`
 
 func scanOrganization(row interface{ Scan(...any) error }) (model.Organization, error) {
@@ -199,13 +199,15 @@ func (db *DB) GetMembership(userID string) (model.OrgMember, error) {
 	return m, nil
 }
 
-// ListOrgMembers returns the members of one organization.
+// ListOrgMembers returns the team members of one organization. Restricted
+// live accounts (live_assistant) are managed by /api/lives/assistants and
+// never appear in the team lists.
 func (db *DB) ListOrgMembers(orgID string) ([]model.OrgMember, error) {
 	orgID = strings.TrimSpace(orgID)
 	if orgID == "" {
 		return nil, model.ErrOrgRequired
 	}
-	rows, err := db.query(orgMemberSelect+` WHERE org_id = ? ORDER BY role, LOWER(email), user_id`, orgID)
+	rows, err := db.query(orgMemberSelect+` WHERE org_id = ? AND role <> 'live_assistant' ORDER BY role, LOWER(email), user_id`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("list organization members: %w", err)
 	}
