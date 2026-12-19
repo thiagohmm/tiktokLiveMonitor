@@ -99,3 +99,25 @@ test('renderer.js enters assistant mode and loads the owner section', () => {
     assert.ok(renderer.includes('loadLiveAssistants()'));
     assert.ok(renderer.includes('/api/lives/assistants'));
 });
+
+test('owner section manages the allowed-lives allowlist via POST', () => {
+    // Adicionar live: formulário do dono faz POST com active:true.
+    assert.ok(renderer.includes('function renderAddLiveForm('));
+    assert.ok(renderer.includes("body: JSON.stringify({ username: input.value.trim(), active: true }),"));
+    // Remover live: desativa (active:false) e o backend para o monitoramento.
+    assert.ok(renderer.includes('Remover live'));
+    assert.ok(renderer.includes("body: JSON.stringify({ username: username, active: false }),"));
+    // Ambos passam pelo mesmo endpoint owner-only.
+    const posts = renderer.split("laApi('/api/org/allowed-lives', {").length - 1;
+    assert.ok(posts >= 2, 'expected add and remove POSTs to /api/org/allowed-lives');
+    assert.ok(renderer.includes("method: 'POST',"));
+});
+
+test('empty allowlist no longer dead-ends: guidance + add form render', () => {
+    // A mensagem antiga de beco sem saída foi substituída por orientação + formulário.
+    assert.ok(!renderer.includes('Nenhuma live autorizada para esta organização.'));
+    assert.ok(renderer.includes('Nenhuma live cadastrada'));
+    assert.ok(renderer.includes('renderAddLiveForm(async'));
+    // Após adicionar/remover, o datalist de autocomplete é repopulado.
+    assert.ok(renderer.split('await loadAllowedLiveChoices();').length - 1 >= 3);
+});

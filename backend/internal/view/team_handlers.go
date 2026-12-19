@@ -184,13 +184,39 @@ func (s *HTTPServer) handleSeats(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, summary)
 }
+
+// handleAllowedLives lists (GET) or manages (POST) the TikTok identities the
+// organization may monitor — the allowlist behind the restricted live
+// accounts. GET is open to every tenant role (the permission gate refuses
+// live assistants); POST is owner-only and mirrors the platform-admin path
+// (/api/admin/orgs/{org}/allowed-lives): audited via SetAllowedLive and,
+// when a live is deactivated, its monitor is stopped.
 func (s *HTTPServer) handleAllowedLives(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, 405, "method not allowed")
-		return
-	}
 	t, ok := requestTenant(w, r)
 	if !ok {
+		return
+	}
+	if r.Method == http.MethodPost {
+		if !t.CanManageOrg() {
+			writeError(w, http.StatusForbidden, msgOrgOwnerOnly)
+			return
+		}
+		var l teams.AllowedLive
+		if err := json.NewDecoder(r.Body).Decode(&l); err != nil {
+			writeError(w, 400, "invalid body")
+			return
+		}
+		if err := s.teams.SetAllowedLive(r.Context(), t.OrgID, t.UserID, l); err != nil {
+			writeTeamError(w, r, err)
+			return
+		}
+		if !l.Active {
+			if name, err := teams.NormalizeUsername(l.Username); err == nil {
+				s.controller.StopMonitoringLive(t.OrgID, name)
+			}
+		}
+	} else if r.Method != http.MethodGet {
+		writeError(w, 405, "method not allowed")
 		return
 	}
 	l, err := s.teams.AllowedLives(r.Context(), t.OrgID)

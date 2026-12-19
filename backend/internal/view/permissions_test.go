@@ -47,6 +47,7 @@ func TestAuthorizeCallMatrix(t *testing.T) {
 		{assistant, http.MethodGet, "/api/pix/tickets"},
 		{assistant, http.MethodGet, "/api/pix/values"},
 		{operator, http.MethodGet, "/api/org/allowed-lives"},
+		{owner, http.MethodPost, "/api/org/allowed-lives"},
 		{owner, http.MethodGet, "/api/org/members"},
 		// The two "mark as answered" writes: assistant only.
 		{assistant, http.MethodPost, "/api/pix/tickets/t1/answer"},
@@ -91,6 +92,7 @@ func TestAuthorizeCallMatrix(t *testing.T) {
 		{assistant, http.MethodPost, "/api/org/invitations"},
 		{assistant, http.MethodGet, "/api/org/members"},
 		{assistant, http.MethodGet, "/api/org/allowed-lives"},
+		{assistant, http.MethodPost, "/api/org/allowed-lives"},
 		{assistant, http.MethodGet, "/api/admin/users"},
 		{assistant, http.MethodDelete, "/api/state"},
 		// Operator: no writes at all (current behavior preserved).
@@ -99,6 +101,7 @@ func TestAuthorizeCallMatrix(t *testing.T) {
 		{operator, http.MethodPost, "/api/monitoring/attach"},
 		{operator, http.MethodPost, "/api/enquete/start"},
 		{operator, http.MethodGet, "/api/org/members"},
+		{operator, http.MethodPost, "/api/org/allowed-lives"},
 	}
 	for _, c := range denied {
 		err := authorizeCall(c.role, c.method, c.path)

@@ -4156,6 +4156,10 @@ async function laApi(path, options) {
 }
 
 // Seção do dono: contas restritas de cada live autorizada (até 2 por live).
+// O dono também gerencia a própria allowlist (POST /api/org/allowed-lives,
+// owner-only no backend): adiciona a live monitorada e, ao removê-la, o
+// monitoramento para e as contas restritas da live perdem o acesso
+// (tenant resolve assistant_revoked e o SSE é derrubado).
 async function loadLiveAssistants() {
     const section = document.getElementById('liveAssistantsSection');
     const body = document.getElementById('liveAssistantsBody');
@@ -4165,27 +4169,84 @@ async function loadLiveAssistants() {
     try {
         const allowed = await laApi('/api/org/allowed-lives');
         const lives = (allowed.lives || []).filter(l => l.active);
-        if (!lives.length) {
-            body.replaceChildren(laNode('p', 'Nenhuma live autorizada para esta organização.'));
-            return;
-        }
         body.replaceChildren();
+        if (!lives.length) {
+            body.appendChild(laNode('p', 'Nenhuma live cadastrada. Adicione a live que esta organização monitora para criar contas restritas (até 2 por live).'));
+        }
         for (const live of lives) {
             body.appendChild(await renderLiveAssistantCard(live.username));
         }
+        body.appendChild(renderAddLiveForm(async () => {
+            await loadLiveAssistants();
+            try { await loadAllowedLiveChoices(); } catch (_) { /* datalist de autocomplete é opcional */ }
+        }));
     } catch (error) {
         body.replaceChildren(laNode('p', error.message));
     }
 }
 
+// Formulário do dono: adiciona uma live à allowlist da organização.
+function renderAddLiveForm(onDone) {
+    const form = laNode('form');
+    form.className = 'live-assistant-form';
+    const input = laNode('input');
+    input.placeholder = 'Live da organização (username TikTok)';
+    input.required = true;
+    const submitBtn = laNode('button', 'Adicionar live');
+    submitBtn.type = 'submit';
+    submitBtn.className = 'small-btn';
+    const status = laNode('p');
+    status.className = 'live-add-status';
+    form.appendChild(input);
+    form.appendChild(submitBtn);
+    form.appendChild(status);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        submitBtn.disabled = true;
+        try {
+            await laApi('/api/org/allowed-lives', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: input.value.trim(), active: true }),
+            });
+            await onDone();
+        } catch (error) {
+            status.textContent = error.message;
+            submitBtn.disabled = false;
+        }
+    });
+    return form;
+}
+
 async function renderLiveAssistantCard(username) {
     const card = laNode('div');
     card.className = 'live-assistant-card';
-    card.appendChild(laNode('h4', 'Live @' + username));
-    const list = laNode('div');
-    card.appendChild(list);
     const status = laNode('p');
     status.className = 'live-assistant-status';
+    const head = laNode('div');
+    head.className = 'live-assistant-head';
+    head.appendChild(laNode('h4', 'Live @' + username));
+    const removeLiveBtn = laNode('button', 'Remover live');
+    removeLiveBtn.type = 'button';
+    removeLiveBtn.className = 'small-btn secondary-btn';
+    removeLiveBtn.addEventListener('click', async () => {
+        if (!window.confirm('Remover a live @' + username + ' da organização? O monitoramento dela será parado e as contas restritas desta live perderão o acesso.')) return;
+        try {
+            await laApi('/api/org/allowed-lives', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username: username, active: false }),
+            });
+            await loadLiveAssistants();
+            try { await loadAllowedLiveChoices(); } catch (_) { /* datalist de autocomplete é opcional */ }
+        } catch (error) {
+            status.textContent = error.message;
+        }
+    });
+    head.appendChild(removeLiveBtn);
+    card.appendChild(head);
+    const list = laNode('div');
+    card.appendChild(list);
     card.appendChild(status);
 
     async function refresh() {
@@ -4682,9 +4743,14 @@ async function loadAllowedLiveChoices() {
  const response = await fetch('/api/org/allowed-lives');
  if (!response.ok) return;
  const data=await response.json();
- const choices=document.createElement('datalist');choices.id='authorizedLives';
+ // Idempotente: o dono pode re-gerenciar a allowlist na seção "Contas da
+ // live" (adicionar/remover) sem recarregar a página; reaproveita o
+ // datalist existente em vez de acumular cópias com o mesmo id.
+ let choices=document.getElementById('authorizedLives');
+ if (!choices){choices=document.createElement('datalist');choices.id='authorizedLives';document.body.appendChild(choices);}
+ choices.replaceChildren();
  (data.lives||[]).filter(l=>l.active).forEach(l=>{const option=document.createElement('option');option.value=l.username;choices.appendChild(option)});
- document.body.appendChild(choices);usernameInput.setAttribute('list','authorizedLives');
+ usernameInput.setAttribute('list','authorizedLives');
 }
 
 // ===== Sorteio ao Vivo =====
