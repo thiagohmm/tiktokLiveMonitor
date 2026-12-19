@@ -73,9 +73,6 @@ func (db *DB) BeginLiveSession(orgID, liveName string, now time.Time) (model.Liv
 	now = now.UTC()
 	day := now.Format("2006-01-02")
 
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	open, err := scanLiveSession(db.queryRow(
 		liveSessionSelect+` WHERE org_id = ? AND live_name = ? AND ended_at IS NULL AND day = ?
 		 ORDER BY started_at DESC LIMIT 1`,
@@ -134,9 +131,6 @@ func (db *DB) EndLiveSession(id string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if _, err := db.exec(
 		`UPDATE live_sessions SET ended_at = COALESCE(ended_at, ?), last_seen_at = GREATEST(last_seen_at, ?) WHERE id = ?`,
 		at.UTC(), at.UTC(), id,
@@ -156,8 +150,6 @@ func (db *DB) TouchLiveSession(id string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	return db.touchLiveSessionLocked(id, at)
 }
 
@@ -188,8 +180,6 @@ func (db *DB) GetLiveSession(id string) (model.LiveSession, error) {
 	if id == "" {
 		return model.LiveSession{}, model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	return db.getLiveSessionLocked(id)
 }
 
@@ -217,9 +207,6 @@ func (db *DB) LatestLiveSession(orgID, liveName string) (model.LiveSession, erro
 	if liveName == "" {
 		return model.LiveSession{}, model.ErrLiveSessionNotFound
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	s, err := scanLiveSession(db.queryRow(
 		liveSessionSelect+` WHERE org_id = ? AND live_name = ?
 		 ORDER BY (ended_at IS NULL) DESC, started_at DESC LIMIT 1`,
@@ -256,8 +243,6 @@ func parseStoredTime(s string) (time.Time, error) {
 
 // ExecSQL runs a raw statement. Used by tests to seed timestamps.
 func (db *DB) ExecSQL(query string, args ...any) error {
-	db.mu.Lock()
-	defer db.mu.Unlock()
 	_, err := db.exec(query, args...)
 	return err
 }

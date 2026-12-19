@@ -10,17 +10,33 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/correlationrf"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
+	"github.com/thiagohmm/tiktok-live-monitor/internal/questionclassifier"
 )
 
 const (
-	recentCorrelationsMax = 120
-	maxCandidatesPerGift  = 14
-	maxAlternativesShown  = 4
+	recentCorrelationsMax        = 120
+	maxCandidatesPerGift         = 14
+	maxDonorCandidates           = 10
+	maxTrackedChatUsers          = 2000
+	maxAlternativesShown         = 4
+	pendingGiftCorrelationWindow = 2 * time.Minute
+	pendingGiftCorrelationsMax   = 100
 )
+
+type pendingGiftCorrelation struct {
+	correlationID string
+	gift          GiftPayload
+	settledAt     int64
+	donorKey      string
+	hasMatch      bool
+	bestScore     float64
+	bestComment   string
+}
 
 // ErrCorrelationNotFound means the correlationId is unknown or already evicted.
 var ErrCorrelationNotFound = errors.New("correlação não encontrada nesta sessão")
@@ -82,26 +98,108 @@ func (m *Monitor) correlateGiftWithQuestion(gift GiftPayload) {
 	correlationID := correlationIDFor(gift, now)
 
 	pick, emitted := m.evaluateAndEmitCorrelation(correlationID, gift, now, false)
+	m.trackPendingGiftCorrelation(correlationID, gift, now, pick, emitted)
 	m.scheduleForwardReview(correlationID, gift, now, pick, emitted)
 }
 
-func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayload, evalAt int64, isForward bool) (*correlationPick, bool) {
+func (m *Monitor) trackPendingGiftCorrelation(correlationID string, gift GiftPayload, settledAt int64, pick *correlationPick, emitted bool) {
+	donorKey := normalizeID(gift.UniqueID)
+	if donorKey == "" {
+		return
+	}
+	entry := pendingGiftCorrelation{
+		correlationID: correlationID,
+		gift:          gift,
+		settledAt:     settledAt,
+		donorKey:      donorKey,
+		hasMatch:      emitted && pick != nil,
+	}
+	if pick != nil {
+		entry.bestScore = pick.score
+		entry.bestComment = strings.TrimSpace(pick.match.Comment)
+	}
 	m.mu.Lock()
-	m.pruneQuestions(evalAt)
-	questions := append([]QuestionEntry(nil), m.questionBuffer...)
-	recent := recentChatCandidatesLocked(m.chatBuffer, evalAt)
-	tag := targetGiftTag(m.settings, gift.GiftName)
-	orgID := m.orgID
+	defer m.mu.Unlock()
+	m.prunePendingGiftCorrelationsLocked(settledAt)
+	m.pendingGiftCorrelations = append(m.pendingGiftCorrelations, entry)
+	if len(m.pendingGiftCorrelations) > pendingGiftCorrelationsMax {
+		m.pendingGiftCorrelations = m.pendingGiftCorrelations[len(m.pendingGiftCorrelations)-pendingGiftCorrelationsMax:]
+	}
+}
+
+func (m *Monitor) prunePendingGiftCorrelationsLocked(now int64) {
+	if len(m.pendingGiftCorrelations) == 0 {
+		return
+	}
+	cutoff := now - pendingGiftCorrelationWindow.Milliseconds()
+	kept := m.pendingGiftCorrelations[:0]
+	for _, p := range m.pendingGiftCorrelations {
+		if p.settledAt >= cutoff {
+			if stored, ok := m.recentCorrelations[p.correlationID]; ok && stored.HumanDecided {
+				continue
+			}
+			kept = append(kept, p)
+		}
+	}
+	m.pendingGiftCorrelations = kept
+}
+
+func (m *Monitor) hasPendingGiftCorrelationLocked(donorKey string, now int64) bool {
+	if donorKey == "" || len(m.pendingGiftCorrelations) == 0 {
+		return false
+	}
+	m.prunePendingGiftCorrelationsLocked(now)
+	for _, p := range m.pendingGiftCorrelations {
+		if p.donorKey == donorKey {
+			return true
+		}
+	}
+	return false
+}
+
+// reevaluatePendingGiftsForDonor runs reactively when a chat message arrives
+// from a donor who sent a target gift within pendingGiftCorrelationWindow (2 min).
+// This catches questions typed 20-120s AFTER tapping the gift, without polling.
+func (m *Monitor) reevaluatePendingGiftsForDonor(donorKey string) {
+	now := time.Now().UnixMilli()
+	m.mu.Lock()
+	m.prunePendingGiftCorrelationsLocked(now)
+	var matching []pendingGiftCorrelation
+	for _, p := range m.pendingGiftCorrelations {
+		if p.donorKey == donorKey {
+			matching = append(matching, p)
+		}
+	}
 	m.mu.Unlock()
 
-	candidates := collectGiftCandidates(gift, questions, recent, evalAt)
-	if len(candidates) == 0 {
-		if !isForward {
-			log.Printf("[Correlation] NO_CANDIDATES | gift=%s", gift.GiftName)
-		}
-		return nil, false
+	for _, p := range matching {
+		m.evaluatePendingGiftForward(p, now)
 	}
+}
 
+type rankedCorrelation struct {
+	pick    *correlationPick
+	vectors [][correlationrf.NumFeatures]float64
+	scores  []float64
+	maxProb float64
+}
+
+func charCNNConfidenceBand(prob float64) string {
+	switch {
+	case prob >= 0.72:
+		return "high"
+	case prob >= 0.50:
+		return "medium"
+	default:
+		return "low"
+	}
+}
+
+// rankCorrelationCandidates evaluates the donor's last 10 messages using the
+// embedded Char-CNN as the primary question detector. Only when Char-CNN finds
+// no question among the donor's messages (or is unavailable) does the Random
+// Forest run as fallback over the same candidates.
+func (m *Monitor) rankCorrelationCandidates(gift GiftPayload, candidates []QuestionEntry, tag string, settledAt int64, isForward bool) rankedCorrelation {
 	qty := gift.RepeatCount
 	if qty < 1 {
 		qty = 1
@@ -113,7 +211,7 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 		TargetTag:       tag,
 		Diamonds:        qty * model.GiftValue(gift.GiftName),
 		StreakStartedAt: gift.StreakStartedAt,
-		SettledAt:       evalAt,
+		SettledAt:       settledAt,
 	}
 	candIn := make([]correlationrf.CandidateInput, len(candidates))
 	for i, c := range candidates {
@@ -125,23 +223,67 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 			IsFollower: c.IsFollower,
 		}
 	}
-
 	vectors := correlationrf.ExtractGroupFeatures(giftIn, candIn)
+
+	// 1) Primary: embedded Char-CNN over the donor's messages (up to last 10).
+	if cls, err := questionclassifier.LoadEmbedded(); err == nil && cls != nil {
+		tau := cls.QuestionThreshold
+		if tau <= 0 {
+			tau = 0.20
+		}
+		donorRef := QuestionEntry{UniqueID: gift.UniqueID, Nickname: gift.Nickname}
+		cnnScores := make([]float64, len(candidates))
+		bestIdx := -1
+		bestPQ := 0.0
+		for i, c := range candidates {
+			if !sameMessageIdentity(donorRef, c) {
+				continue
+			}
+			pQ := cls.Predict(c.Comment)[0]
+			cnnScores[i] = pQ
+			if pQ < tau {
+				continue
+			}
+			if bestIdx < 0 || pQ > bestPQ+0.05 || (pQ >= bestPQ-0.05 && c.Timestamp >= candidates[bestIdx].Timestamp) {
+				bestIdx = i
+				bestPQ = pQ
+			}
+		}
+		if bestIdx >= 0 {
+			method := "char-cnn"
+			if isForward {
+				method = "char-cnn+forward"
+			}
+			rounded := math.Round(bestPQ*1000) / 1000
+			pick := &correlationPick{
+				match:        candidates[bestIdx],
+				method:       method,
+				modelSource:  "char-cnn",
+				confidence:   charCNNConfidenceBand(bestPQ),
+				score:        rounded,
+				selectedSlot: bestIdx,
+				alternatives: buildDonorAlternatives(gift, candidates, cnnScores, bestIdx),
+			}
+			return rankedCorrelation{
+				pick:    pick,
+				vectors: vectors,
+				scores:  cnnScores,
+				maxProb: bestPQ,
+			}
+		}
+	}
+
+	// 2) Fallback: Random Forest over the same candidates (including the donor's last 10).
 	forest := m.CorrelationForest()
 	bestIdx, scores := forest.RankCandidates(vectors)
 	if bestIdx < 0 || bestIdx >= len(candidates) {
-		return nil, false
+		return rankedCorrelation{vectors: vectors, scores: scores}
 	}
-
 	bestScore := scores[bestIdx]
 	band := forest.ConfidenceBand(bestScore)
 	if band == "" {
-		if !isForward {
-			log.Printf("[Correlation] BELOW_THRESHOLD | gift=%s | maxScore=%.3f", gift.GiftName, bestScore)
-		}
-		return nil, false
+		return rankedCorrelation{vectors: vectors, scores: scores, maxProb: bestScore}
 	}
-
 	source := forest.Source
 	if source == "" {
 		source = "rf-seed"
@@ -150,8 +292,6 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 	if isForward {
 		method = "random-forest+forward"
 	}
-
-	alts := buildDonorAlternatives(gift, candidates, scores, bestIdx)
 	pick := &correlationPick{
 		match:        candidates[bestIdx],
 		method:       method,
@@ -159,8 +299,115 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 		confidence:   band,
 		score:        math.Round(bestScore*1000) / 1000,
 		selectedSlot: bestIdx,
-		alternatives: alts,
+		alternatives: buildDonorAlternatives(gift, candidates, scores, bestIdx),
 	}
+	return rankedCorrelation{
+		pick:    pick,
+		vectors: vectors,
+		scores:  scores,
+		maxProb: bestScore,
+	}
+}
+
+func (m *Monitor) evaluatePendingGiftForward(p pendingGiftCorrelation, now int64) {
+	m.mu.Lock()
+	if existing, ok := m.recentCorrelations[p.correlationID]; ok && existing.HumanDecided {
+		m.mu.Unlock()
+		return
+	}
+	m.pruneQuestions(now)
+	questions := append([]QuestionEntry(nil), m.questionBuffer...)
+	recent := recentChatCandidatesLocked(m.chatBuffer, now)
+	tag := targetGiftTag(m.settings, p.gift.GiftName)
+	orgID := m.orgID
+	liveName := m.currentUsername
+	m.mu.Unlock()
+
+	donorHist := m.donorHistoryMessages(orgID, liveName, p.gift)
+	candidates := collectGiftCandidatesWithHistory(p.gift, questions, recent, donorHist, now)
+	if len(candidates) == 0 {
+		return
+	}
+	ranked := m.rankCorrelationCandidates(p.gift, candidates, tag, p.settledAt, true)
+	if ranked.pick == nil {
+		return
+	}
+	pick := ranked.pick
+
+	// Re-check latest state under lock to avoid downgrading or duplicating.
+	m.mu.Lock()
+	if existing, ok := m.recentCorrelations[p.correlationID]; ok && existing.HumanDecided {
+		m.mu.Unlock()
+		return
+	}
+	idx := -1
+	for i := range m.pendingGiftCorrelations {
+		if m.pendingGiftCorrelations[i].correlationID == p.correlationID {
+			idx = i
+			break
+		}
+	}
+	var hadPrior bool
+	if idx >= 0 {
+		cur := m.pendingGiftCorrelations[idx]
+		hadPrior = cur.hasMatch
+		if cur.hasMatch {
+			sameMsg := strings.TrimSpace(pick.match.Comment) == cur.bestComment
+			if sameMsg || pick.score < cur.bestScore+0.04 {
+				m.mu.Unlock()
+				return
+			}
+		}
+		m.pendingGiftCorrelations[idx].hasMatch = true
+		m.pendingGiftCorrelations[idx].bestScore = pick.score
+		m.pendingGiftCorrelations[idx].bestComment = strings.TrimSpace(pick.match.Comment)
+	}
+	m.mu.Unlock()
+
+	if !m.rememberCorrelationIfUndecided(storedCorrelation{
+		CorrelationID: p.correlationID,
+		GroupHash:     anonymizedGroupHash(orgID, p.correlationID),
+		GiftUserID:    p.gift.UniqueID,
+		GiftName:      p.gift.GiftName,
+		CreatedAt:     now,
+		ChosenSlot:    pick.selectedSlot,
+		Candidates:    candidates,
+		Vectors:       ranked.vectors,
+		Scores:        ranked.scores,
+	}) {
+		return
+	}
+	logCorrelation("REACTIVE_MATCH", p.gift, pick)
+	m.emitCorrelation(p.correlationID, p.gift, pick, hadPrior)
+}
+
+func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayload, evalAt int64, isForward bool) (*correlationPick, bool) {
+	m.mu.Lock()
+	m.pruneQuestions(evalAt)
+	questions := append([]QuestionEntry(nil), m.questionBuffer...)
+	recent := recentChatCandidatesLocked(m.chatBuffer, evalAt)
+	tag := targetGiftTag(m.settings, gift.GiftName)
+	orgID := m.orgID
+	liveName := m.currentUsername
+	m.mu.Unlock()
+
+	donorHist := m.donorHistoryMessages(orgID, liveName, gift)
+	candidates := collectGiftCandidatesWithHistory(gift, questions, recent, donorHist, evalAt)
+	if len(candidates) == 0 {
+		if !isForward {
+			log.Printf("[Correlation] NO_CANDIDATES | gift=%s", gift.GiftName)
+		}
+		return nil, false
+	}
+
+	ranked := m.rankCorrelationCandidates(gift, candidates, tag, evalAt, isForward)
+	if ranked.pick == nil {
+		if !isForward {
+			log.Printf("[Correlation] BELOW_THRESHOLD | gift=%s | maxScore=%.3f", gift.GiftName, ranked.maxProb)
+		}
+		return nil, false
+	}
+	pick := ranked.pick
 
 	m.rememberCorrelation(storedCorrelation{
 		CorrelationID: correlationID,
@@ -168,13 +415,13 @@ func (m *Monitor) evaluateAndEmitCorrelation(correlationID string, gift GiftPayl
 		GiftUserID:    gift.UniqueID,
 		GiftName:      gift.GiftName,
 		CreatedAt:     evalAt,
-		ChosenSlot:    bestIdx,
+		ChosenSlot:    pick.selectedSlot,
 		Candidates:    candidates,
-		Vectors:       vectors,
-		Scores:        scores,
+		Vectors:       ranked.vectors,
+		Scores:        ranked.scores,
 	})
 
-	logCorrelation("RF_MATCH", gift, pick)
+	logCorrelation("MATCH", gift, pick)
 	m.emitCorrelation(correlationID, gift, pick, isForward)
 	return pick, true
 }
@@ -204,83 +451,41 @@ func (m *Monitor) scheduleForwardReview(correlationID string, gift GiftPayload, 
 		recent := recentChatCandidatesLocked(m.chatBuffer, now)
 		tag := targetGiftTag(m.settings, gift.GiftName)
 		orgID := m.orgID
+		liveName := m.currentUsername
 		m.mu.Unlock()
 
-		candidates := collectGiftCandidates(gift, questions, recent, now)
+		donorHist := m.donorHistoryMessages(orgID, liveName, gift)
+		candidates := collectGiftCandidatesWithHistory(gift, questions, recent, donorHist, now)
 		if len(candidates) == 0 {
 			return
 		}
-		qty := gift.RepeatCount
-		if qty < 1 {
-			qty = 1
-		}
-		giftIn := correlationrf.GiftInput{
-			UniqueID:        gift.UniqueID,
-			Nickname:        gift.Nickname,
-			GiftName:        gift.GiftName,
-			TargetTag:       tag,
-			Diamonds:        qty * model.GiftValue(gift.GiftName),
-			StreakStartedAt: gift.StreakStartedAt,
-			SettledAt:       settledAt,
-		}
-		candIn := make([]correlationrf.CandidateInput, len(candidates))
-		for i, c := range candidates {
-			candIn[i] = correlationrf.CandidateInput{
-				UniqueID:   c.UniqueID,
-				Nickname:   c.Nickname,
-				Comment:    c.Comment,
-				Timestamp:  c.Timestamp,
-				IsFollower: c.IsFollower,
-			}
-		}
-		vectors := correlationrf.ExtractGroupFeatures(giftIn, candIn)
-		forest := m.CorrelationForest()
-		bestIdx, scores := forest.RankCandidates(vectors)
-		if bestIdx < 0 {
+		ranked := m.rankCorrelationCandidates(gift, candidates, tag, settledAt, true)
+		if ranked.pick == nil {
 			return
 		}
-		bestScore := scores[bestIdx]
-		band := forest.ConfidenceBand(bestScore)
-		if band == "" {
-			return
-		}
-
-		chosen := candidates[bestIdx]
+		pick := ranked.pick
 		if hadInitial && base != nil {
-			sameMsg := strings.TrimSpace(chosen.Comment) == strings.TrimSpace(base.match.Comment) &&
-				normalizeID(chosen.UniqueID) == normalizeID(base.match.UniqueID)
-			if sameMsg || bestScore < base.score+0.04 {
+			sameMsg := strings.TrimSpace(pick.match.Comment) == strings.TrimSpace(base.match.Comment) &&
+				normalizeID(pick.match.UniqueID) == normalizeID(base.match.UniqueID)
+			if sameMsg || pick.score < base.score+0.04 {
 				return
 			}
 		}
 
-		source := forest.Source
-		if source == "" {
-			source = "rf-seed"
-		}
-		pick := &correlationPick{
-			match:        chosen,
-			method:       "random-forest+forward",
-			modelSource:  source,
-			confidence:   band,
-			score:        math.Round(bestScore*1000) / 1000,
-			selectedSlot: bestIdx,
-			alternatives: buildDonorAlternatives(gift, candidates, scores, bestIdx),
-		}
 		if !m.rememberCorrelationIfUndecided(storedCorrelation{
 			CorrelationID: correlationID,
 			GroupHash:     anonymizedGroupHash(orgID, correlationID),
 			GiftUserID:    gift.UniqueID,
 			GiftName:      gift.GiftName,
 			CreatedAt:     now,
-			ChosenSlot:    bestIdx,
+			ChosenSlot:    pick.selectedSlot,
 			Candidates:    candidates,
-			Vectors:       vectors,
-			Scores:        scores,
+			Vectors:       ranked.vectors,
+			Scores:        ranked.scores,
 		}) {
 			return
 		}
-		logCorrelation("RF_FORWARD_MATCH", gift, pick)
+		logCorrelation("FORWARD_MATCH", gift, pick)
 		m.emitCorrelation(correlationID, gift, pick, hadInitial)
 	})
 }
@@ -473,19 +678,89 @@ func anonymizedGroupHash(orgID, correlationID string) string {
 // collectGiftCandidates gathers up to maxCandidatesPerGift deduplicated messages
 // in the 3-minute window, ensuring the donor's own messages are never evicted by
 // heavy room chatter.
+func (m *Monitor) recordUserMessageLocked(senderKey string, entry QuestionEntry) {
+	if senderKey == "" {
+		return
+	}
+	if m.userRecentMessages == nil {
+		m.userRecentMessages = make(map[string][]QuestionEntry)
+	}
+	if _, exists := m.userRecentMessages[senderKey]; !exists && len(m.userRecentMessages) >= maxTrackedChatUsers {
+		// Evict one arbitrary user when cap is reached to keep memory bounded.
+		for k := range m.userRecentMessages {
+			delete(m.userRecentMessages, k)
+			break
+		}
+	}
+	list := append(m.userRecentMessages[senderKey], entry)
+	if len(list) > maxDonorCandidates {
+		list = list[len(list)-maxDonorCandidates:]
+	}
+	m.userRecentMessages[senderKey] = list
+}
+
+func (m *Monitor) donorHistoryMessages(orgID, liveName string, gift GiftPayload) []QuestionEntry {
+	donorKey := normalizeID(gift.UniqueID)
+	var out []QuestionEntry
+	if donorKey != "" {
+		m.mu.Lock()
+		if hist := m.userRecentMessages[donorKey]; len(hist) > 0 {
+			out = append(out, hist...)
+		}
+		repo := m.repo
+		m.mu.Unlock()
+
+		if len(out) < maxDonorCandidates && repo != nil && orgID != "" {
+			if rows, err := repo.GetUserMessagesRecent(orgID, donorKey, maxDonorCandidates); err == nil {
+				liveNorm := normalizeID(liveName)
+				for _, r := range rows {
+					if liveNorm != "" && normalizeID(r.LiveName) != "" && normalizeID(r.LiveName) != liveNorm {
+						continue
+					}
+					ts := parseUserMessageTimestamp(r.Timestamp)
+					out = append(out, QuestionEntry{
+						UniqueID: r.UniqueID,
+						Nickname: r.Username,
+						Comment:  r.Message,
+						Timestamp: ts,
+					})
+				}
+			}
+		}
+	}
+	return out
+}
+
+func parseUserMessageTimestamp(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
+}
+
 func collectGiftCandidates(gift GiftPayload, questions, recent []QuestionEntry, now int64) []QuestionEntry {
+	return collectGiftCandidatesWithHistory(gift, questions, recent, nil, now)
+}
+
+func collectGiftCandidatesWithHistory(gift GiftPayload, questions, recent, donorHistory []QuestionEntry, now int64) []QuestionEntry {
 	cutoff := now - questionCorrelationWindow.Milliseconds()
 	seen := map[string]bool{}
-	donorMsgs := make([]QuestionEntry, 0, 8)
+	donorMsgs := make([]QuestionEntry, 0, maxDonorCandidates)
 	otherMsgs := make([]QuestionEntry, 0, 16)
 	donorRef := QuestionEntry{UniqueID: gift.UniqueID, Nickname: gift.Nickname}
 
-	add := func(list []QuestionEntry) {
+	add := func(list []QuestionEntry, enforceCutoff bool) {
 		for _, q := range list {
-			if q.Timestamp > 0 && q.Timestamp < cutoff {
+			if enforceCutoff && q.Timestamp > 0 && q.Timestamp < cutoff {
 				continue
 			}
-			key := normalizeID(q.UniqueID) + "|" + strings.TrimSpace(q.Comment) + "|" + fmt.Sprintf("%d", q.Timestamp)
+			key := normalizeID(q.UniqueID) + "|" + strings.ToLower(strings.TrimSpace(q.Comment))
 			if seen[key] {
 				continue
 			}
@@ -497,14 +772,16 @@ func collectGiftCandidates(gift GiftPayload, questions, recent []QuestionEntry, 
 			}
 		}
 	}
-	add(questions)
-	add(recent)
+	// Donor's own last 10 messages are always considered regardless of 3-min cutoff.
+	add(donorHistory, false)
+	add(questions, true)
+	add(recent, true)
 
 	sort.SliceStable(donorMsgs, func(i, j int) bool { return donorMsgs[i].Timestamp < donorMsgs[j].Timestamp })
 	sort.SliceStable(otherMsgs, func(i, j int) bool { return otherMsgs[i].Timestamp < otherMsgs[j].Timestamp })
 
-	if len(donorMsgs) > 8 {
-		donorMsgs = donorMsgs[len(donorMsgs)-8:]
+	if len(donorMsgs) > maxDonorCandidates {
+		donorMsgs = donorMsgs[len(donorMsgs)-maxDonorCandidates:]
 	}
 	rem := maxCandidatesPerGift - len(donorMsgs)
 	if rem < 0 {
@@ -669,6 +946,8 @@ func reversedEntries(in []QuestionEntry) []QuestionEntry {
 	return out
 }
 
+var correlationSeq atomic.Uint64
+
 func correlationIDFor(gift GiftPayload, now int64) string {
 	user := normalizeID(gift.UniqueID)
 	if user == "" {
@@ -677,17 +956,7 @@ func correlationIDFor(gift GiftPayload, now int64) string {
 	if user == "" {
 		user = "anon"
 	}
-	return fmt.Sprintf("corr-%s-%d-%d", user, now, now%100000)
-}
-
-func displayUser(uniqueID, nickname string) string {
-	if nickname != "" {
-		return nickname
-	}
-	if uniqueID != "" {
-		return uniqueID
-	}
-	return "-"
+	return fmt.Sprintf("corr-%s-%d-%d", user, now, correlationSeq.Add(1))
 }
 
 func logCorrelation(event string, gift GiftPayload, pick *correlationPick) {

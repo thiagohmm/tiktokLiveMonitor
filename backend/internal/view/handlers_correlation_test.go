@@ -42,6 +42,10 @@ func (s *persistentCorrTestStore) GetSetting(key string) (string, error) {
 	return s.settings[key], nil
 }
 
+func (s *persistentCorrTestStore) GetUserMessagesRecent(orgID, uniqueID string, limit int) ([]model.UserMessage, error) {
+	return nil, nil
+}
+
 func (s *persistentCorrTestStore) SetSetting(key, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

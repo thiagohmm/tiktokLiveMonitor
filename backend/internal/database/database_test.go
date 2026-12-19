@@ -465,31 +465,6 @@ func TestClearGifts(t *testing.T) {
 	}
 }
 
-func TestCleanupOldAnomalies(t *testing.T) {
-	db := openTestDB(t)
-
-	err := db.ExecSQL("INSERT INTO anomaly_logs (live_id, live_name, day, comment, is_anomaly, category) VALUES ('s1', 'live1', '2020-01-01', 'old', TRUE, 'SPAM')")
-	if err != nil {
-		t.Fatalf("insert old: %v", err)
-	}
-
-	// day is stored in UTC; seed 'today' with CURRENT_DATE so the test
-	// is independent of the host timezone.
-	err = db.ExecSQL("INSERT INTO anomaly_logs (live_id, live_name, day, comment, is_anomaly, category) VALUES ('s1', 'live1', CURRENT_DATE, 'new', FALSE, 'OK')")
-	if err != nil {
-		t.Fatalf("insert new: %v", err)
-	}
-
-	var deleted int64
-	deleted, err = db.CleanupOldAnomalies()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if deleted != 1 {
-		t.Fatalf("expected 1 deleted, got %d", deleted)
-	}
-}
-
 func countTable(t *testing.T, db *DB, query string, args ...any) int {
 	t.Helper()
 	var n int

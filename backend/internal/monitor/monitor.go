@@ -188,9 +188,11 @@ type Monitor struct {
 	enqueteSeq         uint64
 
 	// Random Forest para correlação Presente↔Pergunta (lock-free na leitura).
-	rfForest           atomic.Pointer[correlationrf.Forest]
-	recentCorrelations map[string]storedCorrelation
-	recentCorrOrder    []string
+	rfForest                atomic.Pointer[correlationrf.Forest]
+	recentCorrelations      map[string]storedCorrelation
+	recentCorrOrder         []string
+	pendingGiftCorrelations []pendingGiftCorrelation
+	userRecentMessages      map[string][]QuestionEntry
 }
 
 func New() (*Monitor, error) {
@@ -208,6 +210,7 @@ func New() (*Monitor, error) {
 		enqueteIndex:        make(map[string]int),
 		enqueteVoters:       make(map[string]struct{}),
 		recentCorrelations:  make(map[string]storedCorrelation),
+		userRecentMessages:  make(map[string][]QuestionEntry),
 		settings: Settings{
 			ModerationEnabled:    true,
 			LogLevel:             "info",
@@ -252,12 +255,6 @@ func (m *Monitor) GetState() State {
 		Settings:          m.settings,
 		ReconnectAttempts: m.reconnectAttempts,
 	}
-}
-
-func (m *Monitor) GetSettings() Settings {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.settings
 }
 
 func (m *Monitor) SetSettings(s Settings) {
@@ -451,12 +448,6 @@ func (m *Monitor) pruneQuestions(now int64) {
 	if len(m.questionBuffer) > questionBufferMax {
 		m.questionBuffer = m.questionBuffer[len(m.questionBuffer)-questionBufferMax:]
 	}
-}
-
-func (m *Monitor) PruneQuestions(now int64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.pruneQuestions(now)
 }
 
 func (m *Monitor) IsPinnedUser(uid string) bool {

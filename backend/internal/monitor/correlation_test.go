@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -88,8 +89,8 @@ func TestCorrelateGiftWithQuestionEmitsRandomForestMatch(t *testing.T) {
 	if got["question"] != "qual sua religiao?" {
 		t.Fatalf("question = %v", got["question"])
 	}
-	if got["method"] != "random-forest" {
-		t.Fatalf("method = %v, want random-forest", got["method"])
+	if got["method"] != "char-cnn" {
+		t.Fatalf("method = %v, want char-cnn", got["method"])
 	}
 }
 
@@ -250,5 +251,135 @@ func TestGetForwardMessagesPrefersSameAuthor(t *testing.T) {
 	}
 	if got[0].Comment != "qual o horario?" || got[1].Comment != "ainda esta ai?" {
 		t.Fatalf("unexpected forward messages: %+v", got)
+	}
+}
+
+func TestReactiveForwardCorrelationMatchesQuestionSentAfterGift(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetSettings(Settings{TargetGifts: []string{"Bouquet Flower"}})
+
+	corrCh := make(chan EventData, 4)
+	m.OnEvent(func(eventType string, data EventData) {
+		if eventType == EventGiftQuestionCorr {
+			corrCh <- data
+		}
+	})
+
+	// 1) Doador envia o presente ANTES de digitar a pergunta (35s atrás).
+	settledAt := time.Now().Add(-35 * time.Second).UnixMilli()
+	gift := GiftPayload{
+		GiftName:    "Bouquet Flower",
+		UniqueID:    "luisaguedes",
+		Nickname:    "Luisa",
+		RepeatCount: 1,
+		RepeatEnd:   true,
+	}
+	corrID := correlationIDFor(gift, settledAt)
+	m.trackPendingGiftCorrelation(corrID, gift, settledAt, nil, false)
+
+	// 2) 35s depois, o doador envia a pergunta no chat → dispara correlação reativa.
+	m.handleBridgeEvent(EventChatMessage, EventData{
+		"uniqueId": "luisaguedes",
+		"nickname": "Luisa",
+		"comment":  "Rafael gostou da noite que teve com Luisa?",
+	})
+
+	select {
+	case ev := <-corrCh:
+		if got := asString(ev["question"]); got != "Rafael gostou da noite que teve com Luisa?" {
+			t.Fatalf("unexpected reactive question: %q", got)
+		}
+		if asString(ev["correlationId"]) != corrID {
+			t.Fatalf("expected correlationId %q, got %q", corrID, asString(ev["correlationId"]))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected reactive forward correlation event after donor sent question")
+	}
+}
+
+func TestCorrelationAnalyzesLast10DonorMessagesDespiteChatFlood(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetSettings(Settings{TargetGifts: []string{"Rosa"}})
+
+	// Doador envia 12 mensagens: a 3ª é a pergunta real (dentro das últimas 10).
+	for i := 1; i <= 12; i++ {
+		msg := fmt.Sprintf("oi mensagem %d", i)
+		if i == 3 {
+			msg = "Ele ainda sente saudade de mim?"
+		}
+		m.handleBridgeEvent(EventChatMessage, EventData{
+			"uniqueId": "carla",
+			"nickname": "Carla",
+			"comment":  msg,
+		})
+	}
+	// Flood de 550 mensagens de outros espectadores expulsa tudo de Carla do chatBuffer global (cap 500).
+	for i := 0; i < 550; i++ {
+		m.handleBridgeEvent(EventChatMessage, EventData{
+			"uniqueId": fmt.Sprintf("viewer_%d", i),
+			"nickname": fmt.Sprintf("Viewer %d", i),
+			"comment":  "oi live linda",
+		})
+	}
+
+	gift := GiftPayload{GiftName: "Rosa", UniqueID: "carla", Nickname: "Carla", RepeatCount: 1, RepeatEnd: true}
+	hist := m.donorHistoryMessages("", "", gift)
+	if len(hist) != 10 {
+		t.Fatalf("expected 10 donor messages preserved, got %d", len(hist))
+	}
+	cands := collectGiftCandidatesWithHistory(gift, nil, nil, hist, time.Now().UnixMilli())
+	if len(cands) != 10 {
+		t.Fatalf("expected all 10 donor messages as candidates, got %d", len(cands))
+	}
+	foundQ := false
+	for _, c := range cands {
+		if c.Comment == "Ele ainda sente saudade de mim?" {
+			foundQ = true
+			break
+		}
+	}
+	if !foundQ {
+		t.Fatalf("expected real question among donor's last 10 messages, got %+v", cands)
+	}
+}
+
+func TestCharCNNPrimaryAndRFFallbackOnDonorMessages(t *testing.T) {
+	m, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	gift := GiftPayload{GiftName: "Bouquet Flower", UniqueID: "luisa", Nickname: "Luisa", RepeatCount: 1, RepeatEnd: true}
+
+	// 1) Char-CNN primário escolhe a pergunta real entre mensagens de ruído do doador.
+	cands := []QuestionEntry{
+		{UniqueID: "luisa", Nickname: "Luisa", Comment: "oi amiga boa noite", Timestamp: now - 40000},
+		{UniqueID: "luisa", Nickname: "Luisa", Comment: "Rafael gostou da noite que teve com Luisa?", Timestamp: now - 15000},
+		{UniqueID: "luisa", Nickname: "Luisa", Comment: "enviei buquê", Timestamp: now - 5000},
+	}
+	ranked := m.rankCorrelationCandidates(gift, cands, "", now, false)
+	if ranked.pick == nil {
+		t.Fatal("expected Char-CNN primary match")
+	}
+	if ranked.pick.method != "char-cnn" || ranked.pick.modelSource != "char-cnn" {
+		t.Fatalf("expected char-cnn primary, got method=%q source=%q", ranked.pick.method, ranked.pick.modelSource)
+	}
+	if ranked.pick.match.Comment != "Rafael gostou da noite que teve com Luisa?" {
+		t.Fatalf("unexpected question picked: %q", ranked.pick.match.Comment)
+	}
+
+	// 2) Quando Char-CNN não detecta pergunta (apenas ruído), o Random Forest roda como fallback.
+	noiseOnly := []QuestionEntry{
+		{UniqueID: "luisa", Nickname: "Luisa", Comment: "kkkkk boa noite", Timestamp: now - 5000},
+	}
+	fallback := m.rankCorrelationCandidates(gift, noiseOnly, "", now, false)
+	if fallback.pick != nil && fallback.pick.modelSource == "char-cnn" {
+		t.Fatalf("expected noise-only message not to be matched by char-cnn, got %+v", fallback.pick)
 	}
 }

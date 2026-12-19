@@ -986,16 +986,3 @@ func TestReportExternalFlagPipeline(t *testing.T) {
 		}
 	})
 }
-
-// postJSON invokes a handler directly with a POST request carrying a JSON body.
-func postJSON(t *testing.T, handler func(http.ResponseWriter, *http.Request), path string, body interface{}) *httptest.ResponseRecorder {
-	t.Helper()
-	data, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal body: %v", err)
-	}
-	req := newOrgRequest(http.MethodPost, path, bytes.NewReader(data))
-	rec := httptest.NewRecorder()
-	handler(rec, req)
-	return rec
-}

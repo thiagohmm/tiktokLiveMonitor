@@ -3,13 +3,11 @@ package database
 import (
 	"database/sql"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/model"
-	"sync"
 )
 
-// DB wraps the database connection with thread-safe access and implements model.Repository.
+// DB wraps the concurrency-safe PostgreSQL connection pool and implements model.Repository.
 type DB struct {
 	conn *sql.DB
-	mu   sync.Mutex
 }
 
 var _ model.Repository = (*DB)(nil)

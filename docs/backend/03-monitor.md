@@ -107,7 +107,7 @@ Campos principais:
 |---|---|
 | `New() (*Monitor, error)` | Construtor com defaults (`ModerationEnabled=true`, `LogLevel="info"`). |
 | `OnEvent(handler EventHandler)` | Registra um assinante de eventos. |
-| `GetState() State` / `GetSettings() Settings` | Leituras seguras (mutex). |
+| `GetState() State` | Leitura segura (mutex). |
 | `SetSettings(s Settings)` | Atualiza settings (persistência é do controller). |
 | `SetRepo(repo)` | Injeta repositório (para restore de sessão). |
 | `SetCurrentLive(username)` | Define o usuário atual (útil em testes/load). |
@@ -123,7 +123,6 @@ Campos principais:
 |---|---|
 | `GetChatBuffer() []ChatMessage` | Cópia do buffer de chat. |
 | `GetQuestionBuffer() []QuestionEntry` | Cópia do buffer de perguntas. |
-| `PruneQuestions(now int64)` | Podas das perguntas mais antigas que a janela (`pruneQuestions`, em memória). |
 | `IsPinnedUser(uid string) bool` | Se usuário está "marcado" (pinado/vermelho). |
 
 ---
@@ -291,7 +290,6 @@ com uma pergunta/mensagem do doador na janela recente de chat.
 | `reversedEntries(in)` | Inverte a ordem (mais recentes primeiro). |
 | `dedupeCandidates(questions, recent, now)` | União deduplicada cronológica (≤8). |
 | `correlationIDFor(gift, now)` | Id único `corr-<user>-<now>-<now%100000>`. |
-| `displayUser(uniqueID, nickname)` | Nome para log. |
 | `logCorrelation(event, gift, pick)` | Log estruturado do resultado da correlação. |
 
 ---

@@ -142,3 +142,55 @@ test('couples Random Forest question into Target Gift queue row and preserves pu
     corr.applyCorrelationFeedbackSync({ correlationId: 'corr-alice-1', action: 'reject' });
     assert.equal(row.querySelector('.corr-inline-box'), null);
 });
+
+test('attaches new correlation to newer priority row instead of older bound row', () => {
+    const { corr, userTableBody } = setup();
+    const olderTs = new Date(Date.now() - 30000).toISOString();
+    const newerTs = new Date().toISOString();
+
+    corr.addUserToList({
+        historyId: 10,
+        uniqueId: 'bob',
+        nickname: 'Bob',
+        giftName: 'Rosa',
+        receivedAt: olderTs,
+    });
+    corr.attachCorrelationToTargetGiftRow({
+        correlationId: 'corr-bob-old',
+        giftUserId: 'bob',
+        giftNickname: 'Bob',
+        giftName: 'Rosa',
+        question: 'Pergunta antiga?',
+        confidence: 'high',
+        score: 0.9,
+        selectedSlot: 0,
+    });
+
+    // Segunda entrega com fura-fila: reorderGiftQueue move esta linha para o topo (índice 0).
+    corr.addUserToList({
+        historyId: 11,
+        uniqueId: 'bob',
+        nickname: 'Bob',
+        giftName: 'Rosa',
+        isPriority: true,
+        priorityAt: newerTs,
+        receivedAt: newerTs,
+    });
+    const attached = corr.attachCorrelationToTargetGiftRow({
+        correlationId: 'corr-bob-new',
+        giftUserId: 'bob',
+        giftNickname: 'Bob',
+        giftName: 'Rosa',
+        question: 'Pergunta nova?',
+        confidence: 'high',
+        score: 0.91,
+        selectedSlot: 0,
+    });
+    assert.equal(attached, true);
+    const rows = userTableBody.querySelectorAll('.user-row');
+    const oldRow = rows.find(r => r.dataset.historyId === '10');
+    const newRow = rows.find(r => r.dataset.historyId === '11');
+    assert.equal(oldRow.dataset.correlationId, 'corr-bob-old');
+    assert.equal(newRow.dataset.correlationId, 'corr-bob-new');
+    assert.equal(newRow.querySelector('.corr-inline-question').textContent, 'Pergunta nova?');
+});

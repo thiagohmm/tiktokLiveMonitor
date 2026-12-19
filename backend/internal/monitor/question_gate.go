@@ -45,6 +45,7 @@ type QuestionShadowSnapshot struct {
 	BothNonQuestion   int64                `json:"bothNonQuestion"`
 	ModelOnly         int64                `json:"modelOnly"`
 	RegexOnly         int64                `json:"regexOnly"`
+	Dropped           int64                `json:"dropped,omitempty"`
 	RecentDivergences []QuestionDivergence `json:"recentDivergences"`
 }
 
@@ -56,12 +57,65 @@ type questionShadowTracker struct {
 	bothNonQuestion   int64
 	modelOnly         int64
 	regexOnly         int64
+	dropped           int64
 	recentDivergences []QuestionDivergence
 }
 
-const maxRecentDivergences = 25
+const (
+	maxRecentDivergences = 25
+	shadowQueueCapacity  = 256
+)
 
-var defaultQuestionShadow questionShadowTracker
+type shadowJob struct {
+	comment string
+	regexQ  bool
+	done    chan struct{}
+}
+
+var (
+	defaultQuestionShadow questionShadowTracker
+	shadowWorkerOnce      sync.Once
+	shadowQueue           chan shadowJob
+)
+
+func (t *questionShadowTracker) recordDrop() {
+	t.mu.Lock()
+	t.dropped++
+	t.mu.Unlock()
+}
+
+func startShadowWorker() {
+	shadowWorkerOnce.Do(func() {
+		shadowQueue = make(chan shadowJob, shadowQueueCapacity)
+		go func() {
+			for job := range shadowQueue {
+				if job.done != nil {
+					close(job.done)
+					continue
+				}
+				evaluateShadowJob(job, questionclassifier.LoadEmbedded)
+			}
+		}()
+	})
+}
+
+func evaluateShadowJob(job shadowJob, loader func() (*questionclassifier.Model, error)) {
+	mdl, err := loader()
+	if err != nil || mdl == nil {
+		return
+	}
+	probs := mdl.Predict(job.comment)
+	tau := mdl.QuestionThreshold
+	if tau <= 0 {
+		tau = 0.20
+	}
+	modelQ := probs[0] >= tau
+	defaultQuestionShadow.record(job.comment, job.regexQ, modelQ, probs[0])
+	if job.regexQ != modelQ {
+		log.Printf("[QuestionClassifier][shadow] diverge regex=%v model=%v p_q=%.3f p_req=%.3f p_stmt=%.3f p_noise=%.3f len=%d",
+			job.regexQ, modelQ, probs[0], probs[1], probs[2], probs[3], len([]rune(job.comment)))
+	}
+}
 
 func (t *questionShadowTracker) record(comment string, regexQ, modelQ bool, pQ float64) {
 	t.mu.Lock()
@@ -119,11 +173,17 @@ func GetQuestionShadowStats() QuestionShadowSnapshot {
 		BothNonQuestion:   defaultQuestionShadow.bothNonQuestion,
 		ModelOnly:         defaultQuestionShadow.modelOnly,
 		RegexOnly:         defaultQuestionShadow.regexOnly,
+		Dropped:           defaultQuestionShadow.dropped,
 		RecentDivergences: divs,
 	}
 }
 
 func resetQuestionShadowStatsForTest() {
+	if shadowQueue != nil {
+		done := make(chan struct{})
+		shadowQueue <- shadowJob{done: done}
+		<-done
+	}
 	defaultQuestionShadow.mu.Lock()
 	defer defaultQuestionShadow.mu.Unlock()
 	defaultQuestionShadow.total = 0
@@ -132,15 +192,28 @@ func resetQuestionShadowStatsForTest() {
 	defaultQuestionShadow.bothNonQuestion = 0
 	defaultQuestionShadow.modelOnly = 0
 	defaultQuestionShadow.regexOnly = 0
+	defaultQuestionShadow.dropped = 0
 	defaultQuestionShadow.recentDivergences = nil
 }
 
 // classifyQuestionGate evaluates whether a chat message enters questionBuffer.
-// In "off" mode, only the legacy regex runs. In "shadow" mode (default), both
-// run and divergences are logged/counted while regex remains authoritative.
+// In "off" mode, only the legacy regex runs. In "shadow" mode (default), regex
+// returns immediately on the hot path and the embedded Char-CNN evaluates
+// asynchronously on a bounded worker so chat ingestion never blocks.
 // In "on" mode, the embedded Char-CNN decides, falling back to regex on error.
 func classifyQuestionGate(comment string) bool {
-	return classifyQuestionGateWith(comment, QuestionClassifierMode(), func() (*questionclassifier.Model, error) {
+	mode := QuestionClassifierMode()
+	if mode == "shadow" {
+		regexQ := looksLikeQuestion(comment)
+		startShadowWorker()
+		select {
+		case shadowQueue <- shadowJob{comment: comment, regexQ: regexQ}:
+		default:
+			defaultQuestionShadow.recordDrop()
+		}
+		return regexQ
+	}
+	return classifyQuestionGateWith(comment, mode, func() (*questionclassifier.Model, error) {
 		return questionclassifier.LoadEmbedded()
 	})
 }

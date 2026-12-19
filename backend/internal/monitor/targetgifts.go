@@ -31,6 +31,8 @@ func (m *Monitor) targetGiftPriority(giftNames ...string) bool {
 func (m *Monitor) setCurrentLiveLocked(username string) {
 	if normalizeID(m.currentUsername) != normalizeID(username) {
 		m.targetGiftProgress = nil
+		m.userRecentMessages = make(map[string][]QuestionEntry)
+		m.pendingGiftCorrelations = nil
 		// O id da sessão anterior pertence a outro streamer: não pode vazar
 		// para as escritas da nova live.
 		m.liveID = ""
@@ -38,13 +40,16 @@ func (m *Monitor) setCurrentLiveLocked(username string) {
 	m.currentUsername = username
 }
 
-// consumeTargetGift counts only settled gifts, under the monitor lock. One
-// qualifying batch refreshes the participant's row; unused gifts carry forward.
-func (m *Monitor) consumeTargetGift(user, giftName string, count int, extraNames ...string) (bool, bool) {
+const maxTargetGiftBatchesPerCombo = 50
+
+// consumeTargetGift counts only settled gifts, under the monitor lock. Each
+// qualifying batch (floor((previous+count)/quantity)) generates one target-gift
+// queue entry; unused remainder carries forward.
+func (m *Monitor) consumeTargetGift(user, giftName string, count int, extraNames ...string) (int, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if user == "" {
-		return false, false
+		return 0, false
 	}
 	names := make([]string, 0, 1+len(extraNames))
 	names = append(names, giftName)
@@ -52,7 +57,7 @@ func (m *Monitor) consumeTargetGift(user, giftName string, count int, extraNames
 
 	target, ok := findMatchingTargetGift(m.settings.TargetGifts, names...)
 	if !ok {
-		return false, false
+		return 0, false
 	}
 	quantity := targetGiftQuantity(m.settings, target)
 	key := targetGiftProgressKey{user: user, gift: normalizeGiftName(target), target: target}
@@ -61,12 +66,16 @@ func (m *Monitor) consumeTargetGift(user, giftName string, count int, extraNames
 	}
 	// Split quotient and remainder before adding to avoid integer overflow.
 	previous := m.targetGiftProgress[key]
+	batches := count / quantity
 	remainder := count % quantity
-	reached := count >= quantity || remainder >= quantity-previous
 	if remainder >= quantity-previous {
+		batches++
 		remainder -= quantity - previous
 	} else {
 		remainder += previous
+	}
+	if batches > maxTargetGiftBatchesPerCombo {
+		batches = maxTargetGiftBatchesPerCombo
 	}
 	if m.targetGiftProgress == nil {
 		m.targetGiftProgress = make(map[targetGiftProgressKey]int)
@@ -76,5 +85,5 @@ func (m *Monitor) consumeTargetGift(user, giftName string, count int, extraNames
 	} else {
 		m.targetGiftProgress[key] = remainder
 	}
-	return reached, m.pinnedUsers[user]
+	return batches, m.pinnedUsers[user]
 }

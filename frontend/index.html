@@ -924,6 +924,16 @@
             color: white;
             box-shadow: 0 3px 10px rgba(220, 38, 38, 0.3);
         }
+        /* Fila de presentes alvos: nome e badge de seguidor empilhados. */
+        .user-cell-stack {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+        }
+        .user-cell-stack .badge {
+            margin-left: 0;
+        }
         .page-head {
             display: flex;
             align-items: center;
@@ -2016,6 +2026,10 @@
             accent-color: var(--cyan);
         }
         /* Pergunta correlacionada pelo Random Forest acoplada na Fila de Presentes-Alvos */
+        .gift-primary-name {
+            display: block;
+            font-weight: 600;
+        }
         .corr-inline-box {
             margin-top: 8px;
             padding: 8px 10px;

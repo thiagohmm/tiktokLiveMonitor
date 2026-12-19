@@ -70,7 +70,6 @@ type AnomalyRepository interface {
 	GetSessionAnomalyLogs(liveID string) ([]AnomalyLog, error)
 	ClearHistory(orgID string) (int64, error)
 	DeleteModeration(orgID string, id int64) (int64, error)
-	CleanupOldAnomalies() (int64, error)
 }
 
 // UserMessageRepository handles persistence of user messages.

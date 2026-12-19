@@ -858,6 +858,10 @@ function rememberLiveUser(data) {
     }
 
     const previous = liveUsers.get(key) || {};
+    // Reinsere no fim do Map para manter ordem LRU em O(1).
+    if (liveUsers.has(key)) {
+        liveUsers.delete(key);
+    }
     liveUsers.set(key, {
         uniqueId: uniqueId || previous.uniqueId || '',
         nickname: nickname || previous.nickname || uniqueId || 'Nao identificado',
@@ -865,12 +869,11 @@ function rememberLiveUser(data) {
         lastSeen: Date.now()
     });
 
-    // Limitar tamanho do Map para evitar uso excessivo de memória
-    if (liveUsers.size > LIVE_USERS_MAX) {
-        const entries = Array.from(liveUsers.entries());
-        entries.sort((a, b) => (a[1].lastSeen || 0) - (b[1].lastSeen || 0));
-        const toRemove = entries.slice(0, liveUsers.size - LIVE_USERS_MAX);
-        toRemove.forEach(([key]) => liveUsers.delete(key));
+    // Limitar tamanho do Map em O(1) removendo os mais antigos.
+    while (liveUsers.size > LIVE_USERS_MAX) {
+        const oldestKey = liveUsers.keys().next().value;
+        if (oldestKey === undefined) break;
+        liveUsers.delete(oldestKey);
     }
 
     if (activeModalType === 'listen') {
@@ -2279,6 +2282,11 @@ function addUserToList(user, options = {}) {
 
     const userTd = document.createElement('td');
     userTd.setAttribute('data-label', 'Usuário');
+    // Nome e indicador de seguidor empilhados (badge abaixo do nome). Quando o
+    // evento do presente não informa o status (flag nula), assume "Não Segue":
+    // toda linha da fila de alvos precisa indicar o estado.
+    const userCellStack = document.createElement('div');
+    userCellStack.className = 'user-cell-stack';
     const userSpan = document.createElement('span');
     userSpan.className = 'user-name';
     userSpan.textContent = user.nickname;
@@ -2287,12 +2295,14 @@ function addUserToList(user, options = {}) {
         userSpan.title = 'Ver perfil';
         userSpan.addEventListener('click', () => openProfile(user.uniqueId));
     }
-    userTd.appendChild(userSpan);
+    userCellStack.appendChild(userSpan);
 
-    const badge = createFollowerBadge(followerStatusForDisplay(user));
+    const followFlag = followerStatusForDisplay(user);
+    const badge = createFollowerBadge(followFlag == null ? false : followFlag);
     if (badge) {
-        userTd.appendChild(badge);
+        userCellStack.appendChild(badge);
     }
+    userTd.appendChild(userCellStack);
 
     tr.appendChild(userTd);
 
@@ -2481,11 +2491,37 @@ function committedGiftCountFromRow(row) {
     return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
-// Reordena a tabela de presentes pela quantidade (decrescente).
+// Reordena a tabela de presentes pela quantidade (decrescente) somente se a ordem mudou.
 function reorderAllGiftsTableByCount() {
     const rows = Array.from(allGiftsTableBody.children);
+    let alreadySorted = true;
+    for (let i = 1; i < rows.length; i++) {
+        const prev = Number(rows[i - 1].getAttribute('data-count')) || 0;
+        const curr = Number(rows[i].getAttribute('data-count')) || 0;
+        if (curr > prev) {
+            alreadySorted = false;
+            break;
+        }
+    }
+    if (alreadySorted) {
+        return;
+    }
     rows.sort((a, b) => (Number(b.getAttribute('data-count')) || 0) - (Number(a.getAttribute('data-count')) || 0));
-    rows.forEach(row => allGiftsTableBody.appendChild(row));
+    const frag = document.createDocumentFragment();
+    rows.forEach(row => frag.appendChild(row));
+    allGiftsTableBody.appendChild(frag);
+}
+
+let allGiftsRefreshTimer = null;
+function scheduleAllGiftsRefresh() {
+    if (allGiftsRefreshTimer !== null) {
+        return;
+    }
+    allGiftsRefreshTimer = setTimeout(() => {
+        allGiftsRefreshTimer = null;
+        reorderAllGiftsTableByCount();
+        trimAllGiftsTable(200);
+    }, 150);
 }
 
 // Limita o número de linhas da tabela de presentes.
@@ -2539,9 +2575,7 @@ function addAllGiftToList(gift) {
             existingRow.classList.add('red');
         }
         ensureFollowerBadge(existingRow.querySelector('td'), gift);
-        reorderAllGiftsTableByCount();
-        trimAllGiftsTable(200);
-        applyGiftFilter();
+        scheduleAllGiftsRefresh();
         return;
     }
 
@@ -2593,10 +2627,14 @@ function addAllGiftToList(gift) {
     countTd.textContent = String(total);
     tr.appendChild(countTd);
 
+    if (giftSearchInput) {
+        const filterText = giftSearchInput.value.trim().toLowerCase();
+        if (filterText && !(gift.giftName || '').toLowerCase().includes(filterText)) {
+            tr.style.display = 'none';
+        }
+    }
     allGiftsTableBody.appendChild(tr);
-    reorderAllGiftsTableByCount();
-    trimAllGiftsTable(200);
-    applyGiftFilter();
+    scheduleAllGiftsRefresh();
 }
 
 // Gera uma chave única para identificar um comentário fixado.
@@ -2859,9 +2897,16 @@ function findMatchingTargetGiftRowForCorrelation(data) {
     });
 
     if (!matches.length) return null;
+    const unbound = matches.filter(r => !r.dataset.correlationId);
     const unconfirmed = matches.filter(r => r.dataset.corrConfirmed !== 'true');
-    const pool = unconfirmed.length ? unconfirmed : matches;
-    return pool[pool.length - 1];
+    const pool = unbound.length ? unbound : (unconfirmed.length ? unconfirmed : matches);
+    // Escolhe a linha mais recente pelo timestamp (não pela posição no DOM,
+    // pois "fura fila" move linhas prioritárias para o topo da tabela).
+    return pool.reduce((best, row) => {
+        const bestTs = Number(best.dataset.receivedAt || best.dataset.addedAt || 0);
+        const rowTs = Number(row.dataset.receivedAt || row.dataset.addedAt || 0);
+        return rowTs >= bestTs ? row : best;
+    });
 }
 
 function attachCorrelationToTargetGiftRow(data) {

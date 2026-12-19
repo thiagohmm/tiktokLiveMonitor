@@ -202,6 +202,7 @@ func (s *HTTPServer) Start(ctx context.Context) error {
 		}
 		if eventType == monitor.EventNewLike {
 			go s.controller.HandleLikeEvent(data)
+			return
 		}
 		if eventType == monitor.EventGiftUser {
 			if id, err := s.controller.RecordTargetGiftReceived(data); err != nil {

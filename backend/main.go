@@ -88,11 +88,15 @@ func main() {
 		log.Fatalf("Failed to create monitor: %v", err)
 	}
 
-	// In-memory write-behind cache for user messages (batched DB writes).
+	// In-memory write-behind caches for user messages and likes (batched DB writes).
 	// Registered after repo.Close so the final flush runs before the DB closes.
 	msgCache := database.NewMessageCache(repo)
 	msgCache.Start()
 	defer msgCache.Stop()
+
+	likeCache := database.NewLikeCache(repo)
+	likeCache.Start()
+	defer likeCache.Stop()
 
 	// Retention worker: deletes sessions closed more than LIVE_RETENTION_HOURS
 	// hours ago (default 12; 0 disables). Errors are logged, never fatal.
@@ -106,6 +110,7 @@ func main() {
 	// and live; global cap in MAX_MONITORS, per-org cap in organizations).
 	ctrl := controller.NewAppController(mon, repo)
 	ctrl.SetMessageCache(msgCache)
+	ctrl.SetLikeCache(likeCache)
 	if forecast.Enabled() {
 		counter := forecast.NewCounter(repo)
 		counter.Start()

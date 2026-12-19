@@ -21,13 +21,11 @@ func (db *DB) DeleteStaleSessions(olderThan time.Duration, now time.Time) (int, 
 	now = now.UTC()
 	cutoff := now.Add(-olderThan)
 
-	db.mu.Lock()
 	rows, err := db.query(
 		`SELECT id FROM live_sessions WHERE ended_at IS NOT NULL AND ended_at < ?`,
 		cutoff,
 	)
 	if err != nil {
-		db.mu.Unlock()
 		return 0, fmt.Errorf("query stale sessions: %w", err)
 	}
 	var ids []string
@@ -35,18 +33,15 @@ func (db *DB) DeleteStaleSessions(olderThan time.Duration, now time.Time) (int, 
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			closeRows(rows)
-			db.mu.Unlock()
 			return 0, fmt.Errorf("scan stale session id: %w", err)
 		}
 		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
 		closeRows(rows)
-		db.mu.Unlock()
 		return 0, fmt.Errorf("iterate stale sessions: %w", err)
 	}
 	closeRows(rows)
-	db.mu.Unlock()
 
 	deleted := 0
 	for _, id := range ids {

@@ -19,9 +19,6 @@ func (db *DB) ListLives(orgID string, limit int) ([]model.Live, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	if limit <= 0 {
 		limit = 100
 	}
@@ -81,9 +78,6 @@ func (db *DB) DeleteLiveSession(id string) (int64, error) {
 	if id == "" {
 		return 0, model.ErrInvalidID
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin delete live session: %w", err)
@@ -124,15 +118,6 @@ func (db *DB) DeleteLiveSession(id string) (int64, error) {
 	return total, nil
 }
 
-// normalizeTime converts a stored timestamp string to RFC3339 UTC when possible.
-func normalizeTime(raw string) string {
-	at, err := parseStoredTime(raw)
-	if err != nil {
-		return raw
-	}
-	return at.UTC().Format(time.RFC3339)
-}
-
 // normalizeDate reduz um DATE escaneado como timestamp (ex.:
 // "2026-08-24T00:00:00Z") para "YYYY-MM-DD".
 func normalizeDate(day string) string {
@@ -152,9 +137,6 @@ func (db *DB) LiveStatsByUser(orgID, liveName string) ([]model.LiveStat, error) 
 	if err != nil {
 		return nil, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	stats := make(map[string]model.LiveStat)
 
 	// Messages (and questions, detected heuristically).
@@ -331,9 +313,6 @@ func (db *DB) RecentLivesForUser(orgID, uniqueID string, limit int) ([]model.Use
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	out := make([]model.UserLiveSummary, 0)
 
 	// Group by live_name across messages, gifts and target gifts.
@@ -390,9 +369,6 @@ func (db *DB) TotalDistinctUsers(orgID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-
 	var count int
 	err = db.queryRow(
 		"SELECT COUNT(DISTINCT uniqueId) FROM user_messages WHERE "+orgSessions,
