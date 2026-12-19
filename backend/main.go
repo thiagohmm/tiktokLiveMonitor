@@ -5,6 +5,8 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/thiagohmm/tiktok-live-monitor/internal/auth"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/controller"
@@ -17,6 +19,37 @@ import (
 	"github.com/thiagohmm/tiktok-live-monitor/internal/view"
 	"github.com/thiagohmm/tiktok-live-monitor/internal/whatsapp"
 )
+
+// liveRetentionDuration reads LIVE_RETENTION_HOURS (default 12; 0 disables).
+func liveRetentionDuration() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("LIVE_RETENTION_HOURS"))
+	if raw == "" {
+		return 12 * time.Hour
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		log.Printf("[retention] LIVE_RETENTION_HOURS inválido %q: usando padrão 12h", raw)
+		return 12 * time.Hour
+	}
+	return time.Duration(n) * time.Hour
+}
+
+// runLiveRetentionWorker ticks once an hour and deletes stale sessions. It
+// never stops on error; the next tick tries again.
+func runLiveRetentionWorker(repo *database.DB, olderThan time.Duration) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for range ticker.C {
+		n, err := repo.DeleteStaleSessions(olderThan, time.Now())
+		if err != nil {
+			log.Printf("[retention] purge: %v", err)
+			continue
+		}
+		if n > 0 {
+			log.Printf("[retention] deleted %d stale session(s)", n)
+		}
+	}
+}
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
@@ -60,6 +93,13 @@ func main() {
 	msgCache := database.NewMessageCache(repo)
 	msgCache.Start()
 	defer msgCache.Stop()
+
+	// Retention worker: deletes sessions closed more than LIVE_RETENTION_HOURS
+	// hours ago (default 12; 0 disables). Errors are logged, never fatal.
+	if d := liveRetentionDuration(); d > 0 {
+		go runLiveRetentionWorker(repo, d)
+		log.Printf("Retenção de lives: purge a cada hora de sessões encerradas há mais de %v.", d)
+	}
 
 	// Controller layer: orchestrate services
 	// The controller owns the monitor manager (one monitor per organization

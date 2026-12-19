@@ -132,6 +132,10 @@ type SessionRepository interface {
 	// DeleteLiveSession removes every row produced by one session and returns
 	// the total number of rows deleted.
 	DeleteLiveSession(id string) (int64, error)
+	// DeleteStaleSessions removes every session that was closed at least
+	// olderThan ago (plus all rows of its tables) and returns the number of
+	// sessions deleted. Open sessions (ended_at IS NULL) are never removed.
+	DeleteStaleSessions(olderThan time.Duration, now time.Time) (int, error)
 }
 
 // ShareRepository tracks social shares of the live made by participants.
